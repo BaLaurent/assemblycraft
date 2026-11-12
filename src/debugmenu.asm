@@ -219,6 +219,8 @@ debug_poll:
     mov     eax, [ui_input + UIINPUT.key_pressed]
     cmp     eax, KEY_F12
     je      debug_press
+    cmp     eax, 1000
+    jae     .none
     test    eax, eax
     js      .none
     sub     rsp, 8

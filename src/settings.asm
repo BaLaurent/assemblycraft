@@ -48,42 +48,42 @@ settings_table:
     SETENT "fullscreen",      SETTINGS.fullscreen,    0,   1, 0
     SETENT "gui_scale",       SETTINGS.gui_scale,     0,   4, 0
     SETENT "rune_opacity",    SETTINGS.rune_alpha,   10, 100, 0
-    SETENT "key_forward",     SETTINGS.keys + 4 * BIND_FORWARD,   32, 348, 1
-    SETENT "key_back",        SETTINGS.keys + 4 * BIND_BACK,      32, 348, 1
-    SETENT "key_left",        SETTINGS.keys + 4 * BIND_LEFT,      32, 348, 1
-    SETENT "key_right",       SETTINGS.keys + 4 * BIND_RIGHT,     32, 348, 1
-    SETENT "key_jump",        SETTINGS.keys + 4 * BIND_JUMP,      32, 348, 1
-    SETENT "key_sneak",       SETTINGS.keys + 4 * BIND_SNEAK,     32, 348, 1
-    SETENT "key_sprint",      SETTINGS.keys + 4 * BIND_SPRINT,    32, 348, 1
-    SETENT "key_inventory",   SETTINGS.keys + 4 * BIND_INVENTORY, 32, 348, 1
-    SETENT "key_fly",         SETTINGS.keys + 4 * BIND_FLY,       32, 348, 1
-    SETENT "key_reload",      SETTINGS.keys + 4 * BIND_RELOAD,    32, 348, 1
-    SETENT "key_dodge",       SETTINGS.keys + 4 * BIND_DODGE,     32, 348, 1
-    SETENT "key_ability1",    SETTINGS.keys + 4 * BIND_ABILITY1,  32, 348, 1
-    SETENT "key_ability2",    SETTINGS.keys + 4 * BIND_ABILITY2,  32, 348, 1
-    SETENT "key_ability3",    SETTINGS.keys + 4 * BIND_ABILITY3,  32, 348, 1
-    SETENT "key_skills",      SETTINGS.keys + 4 * BIND_SKILLS,    32, 348, 1
-    SETENT "key_ability4",    SETTINGS.keys + 4 * BIND_ABILITY4,  32, 348, 1
-    SETENT "key_chat",        SETTINGS.keys + 4 * BIND_CHAT,      32, 348, 1
-    SETENT "key_players",     SETTINGS.keys + 4 * BIND_PLAYERS,   32, 348, 1
-    SETENT "key_vehicleview", SETTINGS.keys + 4 * BIND_VEHICLE_VIEW, 32, 348, 1
-    SETENT "key_cast",        SETTINGS.keys + 4 * BIND_CAST,      32, 348, 1
-    SETENT "key_r_ball",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_BALL),    32, 348, 1
-    SETENT "key_r_laser",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_LASER),   32, 348, 1
-    SETENT "key_r_nova",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_NOVA),    32, 348, 1
-    SETENT "key_r_phase",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_PHASE),   32, 348, 1
-    SETENT "key_r_dash",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_DASH),    32, 348, 1
-    SETENT "key_r_fire",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_FIRE),    32, 348, 1
-    SETENT "key_r_frost",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_FROST),   32, 348, 1
-    SETENT "key_r_shock",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_SHOCK),   32, 348, 1
-    SETENT "key_r_poison",    SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_POISON),  32, 348, 1
-    SETENT "key_r_burst",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_BURST),   32, 348, 1
-    SETENT "key_r_pierce",    SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_PIERCE),  32, 348, 1
-    SETENT "key_r_seek",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_SEEK),    32, 348, 1
-    SETENT "key_r_chain",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_CHAIN),   32, 348, 1
-    SETENT "key_r_heal",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_HEAL),    32, 348, 1
-    SETENT "key_r_haste",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_HASTE),   32, 348, 1
-    SETENT "key_r_feather",   SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_FEATHER), 32, 348, 1
+    SETENT "key_forward",     SETTINGS.keys + 4 * BIND_FORWARD,   32, 2048, 1
+    SETENT "key_back",        SETTINGS.keys + 4 * BIND_BACK,      32, 2048, 1
+    SETENT "key_left",        SETTINGS.keys + 4 * BIND_LEFT,      32, 2048, 1
+    SETENT "key_right",       SETTINGS.keys + 4 * BIND_RIGHT,     32, 2048, 1
+    SETENT "key_jump",        SETTINGS.keys + 4 * BIND_JUMP,      32, 2048, 1
+    SETENT "key_sneak",       SETTINGS.keys + 4 * BIND_SNEAK,     32, 2048, 1
+    SETENT "key_sprint",      SETTINGS.keys + 4 * BIND_SPRINT,    32, 2048, 1
+    SETENT "key_inventory",   SETTINGS.keys + 4 * BIND_INVENTORY, 32, 2048, 1
+    SETENT "key_fly",         SETTINGS.keys + 4 * BIND_FLY,       32, 2048, 1
+    SETENT "key_reload",      SETTINGS.keys + 4 * BIND_RELOAD,    32, 2048, 1
+    SETENT "key_dodge",       SETTINGS.keys + 4 * BIND_DODGE,     32, 2048, 1
+    SETENT "key_ability1",    SETTINGS.keys + 4 * BIND_ABILITY1,  32, 2048, 1
+    SETENT "key_ability2",    SETTINGS.keys + 4 * BIND_ABILITY2,  32, 2048, 1
+    SETENT "key_ability3",    SETTINGS.keys + 4 * BIND_ABILITY3,  32, 2048, 1
+    SETENT "key_skills",      SETTINGS.keys + 4 * BIND_SKILLS,    32, 2048, 1
+    SETENT "key_ability4",    SETTINGS.keys + 4 * BIND_ABILITY4,  32, 2048, 1
+    SETENT "key_chat",        SETTINGS.keys + 4 * BIND_CHAT,      32, 2048, 1
+    SETENT "key_players",     SETTINGS.keys + 4 * BIND_PLAYERS,   32, 2048, 1
+    SETENT "key_vehicleview", SETTINGS.keys + 4 * BIND_VEHICLE_VIEW, 32, 2048, 1
+    SETENT "key_cast",        SETTINGS.keys + 4 * BIND_CAST,      32, 2048, 1
+    SETENT "key_r_ball",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_BALL),    32, 2048, 1
+    SETENT "key_r_laser",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_LASER),   32, 2048, 1
+    SETENT "key_r_nova",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_NOVA),    32, 2048, 1
+    SETENT "key_r_phase",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_PHASE),   32, 2048, 1
+    SETENT "key_r_dash",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_DASH),    32, 2048, 1
+    SETENT "key_r_fire",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_FIRE),    32, 2048, 1
+    SETENT "key_r_frost",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_FROST),   32, 2048, 1
+    SETENT "key_r_shock",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_SHOCK),   32, 2048, 1
+    SETENT "key_r_poison",    SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_POISON),  32, 2048, 1
+    SETENT "key_r_burst",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_BURST),   32, 2048, 1
+    SETENT "key_r_pierce",    SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_PIERCE),  32, 2048, 1
+    SETENT "key_r_seek",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_SEEK),    32, 2048, 1
+    SETENT "key_r_chain",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_CHAIN),   32, 2048, 1
+    SETENT "key_r_heal",      SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_HEAL),    32, 2048, 1
+    SETENT "key_r_haste",     SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_HASTE),   32, 2048, 1
+    SETENT "key_r_feather",   SETTINGS.keys + 4 * (BIND_RUNE0 + RUNE_FEATHER), 32, 2048, 1
 settings_table_end:
 
 section .bss

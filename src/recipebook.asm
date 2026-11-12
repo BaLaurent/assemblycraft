@@ -19,6 +19,9 @@ extern ui_mx, ui_my, ui_input
 extern ui_rect, ui_frame, ui_text_ink_centered, ui_button, ui_slot, ui_item_icon_tint
 extern inv, craft_size
 extern recipes, recipes_end
+extern special_arrow_recipes, special_arrow_recipes_end
+extern special_bullet_recipes, special_bullet_recipes_end
+extern recipe_unlocked_for
 extern recipe_uses, recipe_have, recipe_fits, recipe_sets, recipe_fill
 extern cont_fill_from_inv, inv_count
 extern item_names, item_burn, item_smelt, item_max_stack
@@ -298,6 +301,17 @@ collect:
 .entry:
     cmp     r13d, r14d
     jae     .done
+    cmp     dword [book_kind], BOOK_CRAFT
+    jne     .not_special_collect
+    mov     edi, r13d
+    call    entry_rec
+    push    rbx
+    mov     rbx, rax
+    call    recipe_unlocked_for
+    pop     rbx
+    test    eax, eax
+    jz      .skip
+.not_special_collect:
     mov     edi, r13d
     call    entry_state
     test    ebx, ebx

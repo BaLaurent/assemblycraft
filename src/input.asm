@@ -61,6 +61,8 @@ prev_chat:      resd 1
 prev_vview:     resd 1
 rune_prev:      resd 1                 ; bit r = rune r's key was down at the previous poll
 cast_prev:      resd 1
+scancode_held:  resb 1024              ; held state for keys GLFW reports as UNKNOWN
+scancode_sticky: resb 1024             ; sticky press until input_poll consumes it
 prev_num:       resd 9
 
 section .text
@@ -73,6 +75,17 @@ scroll_cb:
 
 ; key_cb(rdi window, esi key, edx scancode, ecx action, r8d mods)
 key_cb:
+    ; track held state by scancode (GLFW leaves unknown keys unpollable, so we
+    ; remember them ourselves; sticky until input_poll consumes them)
+    cmp     edx, 1024
+    jae     .scancode_done
+    cmp     ecx, GLFW_RELEASE
+    setne   al
+    mov     [scancode_held + rdx], al
+    cmp     ecx, GLFW_PRESS
+    jne     .scancode_done
+    mov     byte [scancode_sticky + rdx], 1
+.scancode_done:
     cmp     ecx, GLFW_RELEASE
     je      .ret
     cmp     esi, KEY_BACKSPACE
@@ -81,6 +94,12 @@ key_cb:
 .not_bs:
     cmp     ecx, GLFW_PRESS
     jne     .ret
+    cmp     esi, -1                     ; GLFW_KEY_UNKNOWN: encode as 1000 + scancode
+    jne     .key_known
+    mov     eax, 1000
+    add     eax, edx
+    mov     esi, eax
+.key_known:
     mov     [pending_key], esi
     cmp     esi, KEY_ENTER
     je      .enter
@@ -205,10 +224,7 @@ input_set_captured:
 %macro KEY 1
     mov     rdi, rbx
     mov     esi, %1
-    call    glfwGetKey
-    cmp     eax, GLFW_PRESS
-    sete    al
-    movzx   eax, al
+    call    key_held_code
 %endmacro
 
 ; BIND idx -> eax = 1 if the bound key is held
@@ -248,6 +264,28 @@ key_bound:
     ret
 .yes:
     mov     eax, 1
+    ret
+
+; key_held_code(rdi window, esi code) -> eax 1 if held. Handles keys GLFW reports as
+; UNKNOWN (encoded as 1000 + scancode) via our own scancode state.
+key_held_code:
+    cmp     esi, 1000
+    jb      .known
+    sub     esi, 1000
+    cmp     esi, 1024
+    jae     .zero
+    movzx   eax, byte [scancode_sticky + rsi]
+    or      al, [scancode_held + rsi]
+    movzx   eax, al
+    ret
+.zero:
+    xor     eax, eax
+    ret
+.known:
+    call    glfwGetKey
+    cmp     eax, GLFW_PRESS
+    sete    al
+    movzx   eax, al
     ret
 
 ; input_poll(rdi window): call after glfwPollEvents
@@ -466,12 +504,9 @@ input_poll:
     push    rcx                         ; keep rsp 16-aligned for the call
     mov     rdi, rbx
     lea     esi, [KEY_1 + ecx]
-    call    glfwGetKey
+    call    key_held_code
     pop     rcx
     pop     rcx
-    cmp     eax, GLFW_PRESS
-    sete    al
-    movzx   eax, al
     mov     edx, [prev_num + rcx*4]
     not     edx
     and     edx, eax
@@ -590,6 +625,11 @@ input_poll:
     cvtsi2sd xmm1, eax
     subsd   xmm0, xmm1
     movsd   [scroll_accum], xmm0
+    ; consume the sticky presses we recorded for unknown keys
+    lea     rdi, [scancode_sticky]
+    mov     ecx, 1024
+    xor     eax, eax
+    rep     stosb
 .ret:
     add     rsp, 8
     pop     r15

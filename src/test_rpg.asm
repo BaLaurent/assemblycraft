@@ -7,10 +7,11 @@ global test_rpg_levels_and_points, test_rpg_skill_spend_rules, test_rpg_stats_fr
 global test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards
 global test_trade_exchanges_items
 global test_rpg_attributes_and_respec, test_rpg_keystones_and_caps
-global test_archetype_titles, test_marksman_path_and_dex
+global test_archetype_titles, test_marksman_path_and_dex, test_special_ammo_gating
 
 extern world_clear, world_header, str_eq, fx_clear
 extern inv, inv_clear, inv_add, inv_count
+extern craft_update, craft_size
 extern drops, drops_clear
 extern surv, survival_reset, surv_max_health
 extern combat_reset, combat_mana, combat_stamina
@@ -3460,4 +3461,58 @@ test_trade_exchanges_items:
     call    rolled_ok
     test    eax, eax
     jnz     .fail
+    TEST_END
+
+test_special_ammo_gating:
+    TEST_BEGIN
+    call    world_clear
+    call    inv_clear
+    call    rpg_reset
+    mov     dword [craft_size], 3
+    ; locked by default: the explosive arrow recipe yields nothing
+    lea     rax, [inv]
+    mov     dword [rax + (36+0)*4], FLINT | (1 << 8)
+    mov     dword [rax + (36+1)*4], STICK | (1 << 8)
+    mov     dword [rax + (36+2)*4], GUNPOWDER | (1 << 8)
+    call    craft_update
+    cmp     dword [inv + INVENTORY.result], 0
+    jne     .fail
+    ; unlock: level 5 Archer
+    mov     byte [R_LEVEL], 5
+    mov     edi, ARCH_ARCHER - 1
+    mov     esi, 1
+    call    rpg_spend
+    call    inv_clear
+    lea     rax, [inv]
+    mov     dword [rax + (36+0)*4], FLINT | (1 << 8)
+    mov     dword [rax + (36+1)*4], STICK | (1 << 8)
+    mov     dword [rax + (36+2)*4], GUNPOWDER | (1 << 8)
+    call    craft_update
+    mov     eax, ARROW | (2 << 8)
+    cmp     dword [inv + INVENTORY.result], eax
+    jne     .fail
+    ; locked for Marksman path: golden bullet recipe yields nothing
+    call    rpg_reset
+    call    inv_clear
+    lea     rax, [inv]
+    mov     dword [rax + (36+0)*4], GOLD_INGOT | (1 << 8)
+    mov     dword [rax + (36+1)*4], GUNPOWDER | (1 << 8)
+    mov     dword [craft_size], 2
+    call    craft_update
+    cmp     dword [inv + INVENTORY.result], 0
+    jne     .fail
+    ; unlock: level 5 Marksman
+    mov     byte [R_LEVEL], 5
+    mov     edi, ARCH_MARKSMAN - 1
+    mov     esi, 1
+    call    rpg_spend
+    call    inv_clear
+    lea     rax, [inv]
+    mov     dword [rax + (36+0)*4], GOLD_INGOT | (1 << 8)
+    mov     dword [rax + (36+1)*4], GUNPOWDER | (1 << 8)
+    call    craft_update
+    mov     eax, PISTOL_ROUND | (4 << 8)
+    cmp     dword [inv + INVENTORY.result], eax
+    jne     .fail
+    xor     eax, eax
     TEST_END

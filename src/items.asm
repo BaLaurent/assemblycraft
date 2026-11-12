@@ -12,12 +12,17 @@ global inv_consume_held, inv_damage_held, inv_find_hotbar, inv_click
 global inv_close_screen, craft_update, inv_count, inv_remove_one, armor_points
 global item_break_time, item_harvest_drop, item_attack_damage
 global recipes, recipes_end
+global special_arrow_recipes, special_arrow_recipes_end
+global special_bullet_recipes, special_bullet_recipes_end
+global item_recipe_unlocked_special_arrow, item_recipe_unlocked_special_bullet
+global recipe_unlocked_for, recipe_gate_count, recipe_gates
 global recipe_uses, recipe_have, recipe_sets, recipe_fits, recipe_fill, inv_take_stack
 
 extern item_max_stack, item_tool, item_tier, item_durability, item_attack, item_gear, game_mode
 extern item_burn, item_smelt, item_armor_slot, item_armor_points
 extern block_hardness, block_tool, block_harvest_level, block_drop
 extern audio_play, drops_toss, gun_index
+extern rpg_level, rpg_rank
 
 %define CURSOR_COUNT (INVENTORY.cursor + 1)
 %define RESULT_COUNT (INVENTORY.result + 1)
@@ -150,7 +155,43 @@ recipes:
     db 3, 3, PLANE_TAIL, 1, WOOL, WOOL, WOOL, I, STICK, I, 0, I, 0
 %undef I
     db 3, 3, PLANE, 1, 0, PLANE_PROP, 0, PLANE_WING, PLANE_ENGINE, PLANE_WING, 0, PLANE_FUSELAGE, PLANE_TAIL
+; special ammo recipes: separate runs (same output as the base recipes) so the recipe book shows them as
+; their own entries. They are gated by class and level (see recipe_unlocked).
+special_arrow_recipes:
+    db 3, 1, ARROW, 2, FLINT, STICK, GUNPOWDER, 0, 0, 0, 0, 0, 0
+    db 3, 1, ARROW, 2, IRON_INGOT, STICK, FLINT, 0, 0, 0, 0, 0, 0
+    db 3, 1, ARROW, 2, STICK, GUNPOWDER, COAL, 0, 0, 0, 0, 0, 0
+special_arrow_recipes_end:
+special_bullet_recipes:
+    db 2, 1, PISTOL_ROUND, 4, GOLD_INGOT, GUNPOWDER, 0, 0, 0, 0, 0, 0, 0
+    db 2, 1, PISTOL_ROUND, 4, IRON_INGOT, COAL, 0, 0, 0, 0, 0, 0, 0
+    db 3, 1, PISTOL_ROUND, 4, IRON_INGOT, IRON_INGOT, GUNPOWDER, 0, 0, 0, 0, 0, 0
+special_bullet_recipes_end:
 recipes_end:
+
+; recipe_gate_count / recipe_gates: per-recipe unlock gates for the special ammo recipes.
+; Each entry is 24 bytes: start ptr, end ptr, min level, arch (0 = any), padding.
+global recipe_gate_count, recipe_gates
+recipe_gate_count: dd 6
+recipe_gates:
+    dq special_arrow_recipes + 0*RECIPE_SIZE, special_arrow_recipes + 1*RECIPE_SIZE
+    db 5, ARCH_ARCHER
+    times 6 db 0
+    dq special_arrow_recipes + 1*RECIPE_SIZE, special_arrow_recipes + 2*RECIPE_SIZE
+    db 10, ARCH_ARCHER
+    times 6 db 0
+    dq special_arrow_recipes + 2*RECIPE_SIZE, special_arrow_recipes + 3*RECIPE_SIZE
+    db 15, ARCH_ARCHER
+    times 6 db 0
+    dq special_bullet_recipes + 0*RECIPE_SIZE, special_bullet_recipes + 1*RECIPE_SIZE
+    db 5, ARCH_MARKSMAN
+    times 6 db 0
+    dq special_bullet_recipes + 1*RECIPE_SIZE, special_bullet_recipes + 2*RECIPE_SIZE
+    db 10, ARCH_MARKSMAN
+    times 6 db 0
+    dq special_bullet_recipes + 2*RECIPE_SIZE, special_bullet_recipes + 3*RECIPE_SIZE
+    db 15, ARCH_MARKSMAN
+    times 6 db 0
 
 section .data
 align 4
@@ -525,6 +566,9 @@ craft_update:
     inc     r15d
     cmp     r15d, r11d
     jb      .row
+    call    recipe_unlocked_for
+    test    eax, eax
+    jz      .next
     movzx   eax, byte [rbx + 2]
     movzx   edx, byte [rbx + 3]
     shl     edx, 8
@@ -1417,4 +1461,108 @@ item_attack_damage:
     lea     rax, [item_attack]
     movzx   eax, byte [rax + rdi]
 .ret:
+    ret
+
+; item_recipe_unlocked_special_arrow(edi item) -> eax 1 if the Archer path is ranked and level >= 5
+item_recipe_unlocked_special_arrow:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    mov     ebx, edi
+    call    rpg_level
+    cmp     eax, 5
+    jb      .no
+    mov     edi, ARCH_ARCHER - 1
+    call    rpg_rank
+    test    eax, eax
+    jz      .no
+    mov     eax, 1
+    jmp     .ret
+.no:
+    xor     eax, eax
+.ret:
+    pop     rbx
+    pop     rbp
+    ret
+
+; item_recipe_unlocked_special_bullet(edi item) -> eax 1 if the Marksman path is ranked and level >= 5
+item_recipe_unlocked_special_bullet:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    mov     ebx, edi
+    call    rpg_level
+    cmp     eax, 5
+    jb      .no
+    mov     edi, ARCH_MARKSMAN - 1
+    call    rpg_rank
+    test    eax, eax
+    jz      .no
+    mov     eax, 1
+    jmp     .ret
+.no:
+    xor     eax, eax
+.ret:
+    pop     rbx
+    pop     rbp
+    ret
+
+; item_recipe_unlocked(edi item) -> eax 1 (main-table recipes are always craftable)
+item_recipe_unlocked:
+    mov     eax, 1
+    ret
+
+; recipe_unlocked_for(rbx rec) -> eax 1 if the recipe is craftable under current RPG state
+recipe_unlocked_for:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    push    r14
+    mov     r13, rbx                    ; rec
+    call    rpg_level
+    mov     r12d, eax                   ; current level
+    lea     r14, [recipe_gates]
+    mov     ecx, [recipe_gate_count]
+.loop:
+    test    ecx, ecx
+    jz      .yes
+    mov     rax, [r14]
+    cmp     r13, rax
+    jb      .next
+    mov     rax, [r14 + 8]
+    cmp     r13, rax
+    jae     .next
+    ; gated: check level
+    movzx   edx, byte [r14 + 16]
+    test    edx, edx
+    jz      .arch
+    cmp     r12d, edx
+    jb      .no
+.arch:
+    movzx   edx, byte [r14 + 17]
+    test    edx, edx
+    jz      .yes
+    mov     edi, edx
+    dec     edi
+    call    rpg_rank
+    test    eax, eax
+    jz      .no
+    jmp     .yes
+.next:
+    add     r14, 24
+    dec     ecx
+    jmp     .loop
+.yes:
+    mov     eax, 1
+    jmp     .ret
+.no:
+    xor     eax, eax
+.ret:
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
     ret

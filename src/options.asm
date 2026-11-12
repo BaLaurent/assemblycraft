@@ -410,9 +410,16 @@ screen_controls:
     cmp     eax, 256
     je      .cancel
     cmp     eax, 32
-    jl      .layout                     ; nothing pressed (-1)
+    jl      .check_unknown              ; unknown keys are encoded as 1000 + scancode
     cmp     eax, 348
     jg      .layout
+    jmp     .capture_ok
+.check_unknown:
+    cmp     eax, 1000
+    jl      .layout                     ; nothing pressed (-1)
+    cmp     eax, 2048
+    jg      .layout
+.capture_ok:
     mov     [settings + SETTINGS.keys + r15*4], eax
 .cancel:
     mov     dword [capturing], -1
@@ -602,6 +609,11 @@ key_name:
     push    r12
     mov     ebx, edi
     mov     r12, rsi
+    cmp     ebx, 1000
+    jb      .not_encoded
+    sub     ebx, 1000
+    jmp     .generic
+.not_encoded:
     xor     esi, esi
     call    glfwGetKeyName
     test    rax, rax
