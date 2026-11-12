@@ -116,6 +116,14 @@ build_entries:
 .rec:
     cmp     rsi, r8
     jae     .craft_done
+    cmp     rsi, special_arrow_recipes
+    je      .reset_run
+    cmp     rsi, special_bullet_recipes
+    je      .reset_run
+    jmp     .run_ok
+.reset_run:
+    mov     r9d, -1
+.run_ok:
     movzx   eax, byte [rsi + 2]
     cmp     eax, r9d
     je      .same

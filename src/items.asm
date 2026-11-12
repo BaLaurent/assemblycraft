@@ -1521,6 +1521,8 @@ recipe_unlocked_for:
     push    r13
     push    r14
     mov     r13, rbx                    ; rec
+    cmp     dword [game_mode], MODE_CREATIVE
+    je      .yes                        ; creative unlocks every recipe
     call    rpg_level
     mov     r12d, eax                   ; current level
     lea     r14, [recipe_gates]
