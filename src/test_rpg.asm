@@ -4,7 +4,7 @@
 default rel
 
 global test_rpg_levels_and_points, test_rpg_skill_spend_rules, test_rpg_stats_from_paths_and_ranks
-global test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards
+global test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards, test_prepared_save_load
 global test_trade_exchanges_items
 global test_rpg_attributes_and_respec, test_rpg_keystones_and_caps
 global test_archetype_titles, test_marksman_path_and_dex, test_special_ammo_gating
@@ -16,7 +16,7 @@ extern drops, drops_clear
 extern surv, survival_reset, surv_max_health
 extern combat_reset, combat_mana, combat_stamina
 extern banner_text
-extern rpg_state, rpg_ext, rpg_stats, rpg_keystones, rpg_reset, rpg_migrated, rpg_begin
+extern rpg_state, rpg_ext, rpg_stats, rpg_keystones, rpg_reset, rpg_migrated, rpg_begin, rpg_prepared, rpg_prepare_set
 extern rpg_level, rpg_points, rpg_xp_need, rpg_add_xp, rpg_can_spend, rpg_spend, rpg_rank
 extern rpg_stat, rpg_recompute, rpg_clamp_stats, rpg_ability_tile, rpg_path_tile
 extern rpg_web_node, rpg_web_linked, web_edges, web_edge_count
@@ -2958,6 +2958,29 @@ test_rune_unlocks:
     CALL0   rpg_runes, MAGE_PATH_RUNES | (1 << RUNE_PHASE) | (1 << RUNE_POISON)
     call    rpg_respec_free
     CALL0   rpg_runes, 1 << RUNE_POISON
+    TEST_END
+
+; test_prepared_save_load: a prepared stack survives a save and a load; a slot that does not exist
+; stores and reads nothing; a fresh character has none
+test_prepared_save_load:
+    TEST_BEGIN
+    call    reset_all
+    CALL1   rpg_prepared, 2, 0
+    mov     edi, 2
+    mov     esi, 0x0A01                     ; Ball + Burst + Seek
+    call    rpg_prepare_set
+    mov     edi, NUM_ABILITY_SLOTS
+    mov     esi, 1
+    call    rpg_prepare_set
+    CALL1   rpg_prepared, NUM_ABILITY_SLOTS, 0
+    CALL1   rpg_prepared, 2, 0x0A01
+    lea     rdi, [world_header]
+    call    rpg_save
+    call    rpg_reset
+    CALL1   rpg_prepared, 2, 0
+    call    hdr_load
+    CALL1   rpg_prepared, 2, 0x0A01
+    CALL1   rpg_prepared, 0, 0
     TEST_END
 
 ; ---- the Marksman -----------------------------------------------------------------------

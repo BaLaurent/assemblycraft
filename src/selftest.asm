@@ -37,7 +37,7 @@ extern test_fire_spreads_and_burns_wood, test_fire_ignites_tnt
 extern test_fire_dies_on_stone, test_fire_hurts_player
 extern test_fx_explosion_spawns_and_expires, test_fx_debris_falls_and_bounces
 extern test_rpg_levels_and_points, test_rpg_skill_spend_rules, test_rpg_stats_from_paths_and_ranks
-extern test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards, test_trade_exchanges_items
+extern test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards, test_trade_exchanges_items, test_prepared_save_load
 extern test_spell_resolve, test_spell_ball, test_spell_pierce_chain, test_spell_laser, test_spell_nova_frost
 extern test_spell_phase, test_spell_multi_element, test_spell_seek, test_spell_boons, test_spell_arming
 extern test_spell_blood_magic, test_spell_preview, test_spell_dash_burst, test_spell_cost_matches_preview, test_spell_phase_rider, test_spell_dash_rider
@@ -245,6 +245,7 @@ tests:
     TEST spell_cost_matches_preview
     TEST spell_phase_rider
     TEST spell_dash_rider
+    TEST prepared_save_load
     TEST quest_chain_progress_and_rewards
     TEST trade_exchanges_items
     TEST guard_blocks_and_parries
@@ -587,6 +588,7 @@ section .rodata
     TESTNAME spell_cost_matches_preview
     TESTNAME spell_phase_rider
     TESTNAME spell_dash_rider
+    TESTNAME prepared_save_load
     TESTNAME quest_chain_progress_and_rewards
     TESTNAME trade_exchanges_items
     TESTNAME guard_blocks_and_parries
