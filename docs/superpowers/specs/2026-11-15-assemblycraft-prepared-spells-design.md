@@ -26,7 +26,7 @@ The runes replaced the Mage's four abilities, so its bar slots (Q/G/V/X, `frame_
 - a failed cast keeps the slot;
 - a stack that resolves to nothing is rejected;
 - slots survive save -> load; an old save loads empty;
-- a non-Mage press still reaches `abilities_use`.
+- a press of a slot that binds an ability still reaches `abilities_use` (live check).
 
 ## Out of scope
 Discard gesture, preparation cost or mana cap, an arrangement screen, a prepared-spells gate by archetype.
