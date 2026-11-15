@@ -1889,6 +1889,9 @@ game_frame:
     lea     rdi, [frame_input + FRAMEINPUT.move]
     call    combat_dodge
 .no_dodge:
+    mov     edi, [frame_input + FRAMEINPUT.runes_held]
+    mov     esi, [frame_input + FRAMEINPUT.runes_down]
+    call    spells_input                ; before the slot keys: a rune tapped with a slot key counts this frame
     xor     ebx, ebx
 .ability:
     cmp     dword [frame_input + FRAMEINPUT.ability + rbx*4], 0
@@ -1920,9 +1923,6 @@ game_frame:
     inc     ebx
     cmp     ebx, 4
     jb      .ability
-    mov     edi, [frame_input + FRAMEINPUT.runes_held]
-    mov     esi, [frame_input + FRAMEINPUT.runes_down]
-    call    spells_input
     cmp     dword [frame_input + FRAMEINPUT.cast], 0
     je      .no_cast
     cmp     dword [plane_riding], 0

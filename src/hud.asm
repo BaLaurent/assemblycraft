@@ -1554,7 +1554,7 @@ hud_abilities:
 
 ; hud_prepared(edi slot, esi x, edx y): the runes prepared in a bar slot, drawn in the 16 x 16 icon box at
 ; (x, y) as up to four 8 px rune icons (2 x 2, rune order); red while the mana for the spell is short.
-; Nothing for an empty slot or one that no longer resolves. Only the stored runes are drawn (not an
+; An empty slot draws nothing; one that no longer resolves (a respec) draws its stored runes in red. Only the stored runes are drawn (not an
 ; implicit Ball)
 ; ebx = runes left to draw, r12d = x, r13d = y, r14d = icons so far, r15d = tint; frame: SPELLPLAN @0, slot @48
 hud_prepared:
@@ -1571,18 +1571,24 @@ hud_prepared:
     mov     r13d, edx
     lea     rsi, [rsp]
     call    spells_prepared
+    mov     r15d, RGBA(255, 90, 90, 255) ; red: it cannot be cast with the runes known now, or the mana is short
     test    eax, eax
-    jz      .ret
-    mov     r15d, WHITE
+    jz      .stuck
     mov     edi, [rsp + SPELLPLAN.cost]
     call    spells_can_pay
     test    eax, eax
+    mov     r15d, WHITE
     jnz     .paid
     mov     r15d, RGBA(255, 90, 90, 255)
 .paid:
     mov     edi, [rsp + 48]
     call    rpg_prepared
     and     eax, [rsp + SPELLPLAN.runes]
+    jmp     .draw
+.stuck:                                 ; a stack a respec made unresolvable still fills the slot: show it
+    mov     edi, [rsp + 48]
+    call    rpg_prepared
+.draw:
     mov     ebx, eax
     xor     r14d, r14d
 .icon:
