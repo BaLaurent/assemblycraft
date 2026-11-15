@@ -27,6 +27,7 @@ global rpg_set_level, rpg_add_bonus_points, debug_stat_bonus
 global rpg_web_node, rpg_web_linked, rpg_reachable, web_edges, web_edge_count
 global rpg_ability_learned, rpg_ability_info, rpg_ability_tile, rpg_path_tile, rpg_bar_ability, rpg_bar_set
 global rpg_runes, rpg_learn_rune, rpg_rune_banner
+global rpg_prepared, rpg_prepare_set
 global rpg_archetype_ranks, rpg_archetype, rpg_archetype_name, rpg_title
 global rpg_stat_info, rpg_format_stat
 global rpg_on_mob_killed, rpg_on_block_mined, rpg_on_death, rpg_load, rpg_save, rpg_give_item
