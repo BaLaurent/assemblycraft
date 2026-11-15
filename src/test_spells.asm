@@ -10,7 +10,7 @@ default rel
 
 global test_spell_resolve, test_spell_ball, test_spell_pierce_chain, test_spell_laser, test_spell_nova_frost
 global test_spell_phase, test_spell_multi_element, test_spell_seek, test_spell_boons, test_spell_arming
-global test_spell_blood_magic, test_spell_preview, test_spell_dash_burst, test_spell_cost_matches_preview, test_spell_phase_rider, test_spell_dash_rider
+global test_spell_blood_magic, test_spell_preview, test_spell_dash_burst, test_spell_cost_matches_preview, test_spell_phase_rider, test_spell_dash_rider, test_spell_prepared
 
 extern world_clear, world_set, mobs, mobs_clear, mob_spawn
 extern arrows, arrows_clear, arrows_step
@@ -21,6 +21,7 @@ extern game_mode, game_time, settings, surv, surv_max_health, survival_reset
 extern player, body_init, rng_seed, player_eye, player_forward, str_eq, str_len
 extern spells_resolve, spells_input, spells_cast, spells_step, spells_reset, spells_preview
 extern spells_armed, spells_held
+extern spells_slot, rpg_prepared, rpg_prepare_set
 
 %define R(r)    (1 << RUNE_ %+ r)
 %define ALL_RUNES 0xFFFF
@@ -234,6 +235,20 @@ cast:
     lea     rsi, [view_buf + 12]
     call    spells_cast
     add     rsp, 8
+    ret
+
+; slotpress(edi slot, esi stack) -> eax: hold that stack and press the key of that bar slot
+slotpress:
+    sub     rsp, 24
+    mov     [rsp], edi
+    mov     edi, esi
+    xor     esi, esi
+    call    spells_input
+    mov     edi, [rsp]
+    lea     rsi, [view_buf]
+    lea     rdx, [view_buf + 12]
+    call    spells_slot
+    add     rsp, 24
     ret
 
 ; spawn(xmm0 x, xmm1 y, xmm2 z) -> eax the zombie's slot, -1 when none fits
@@ -1457,6 +1472,95 @@ test_spell_dash_rider:
     EXPECT_NEAR [player + BODY.kbz], -18.0
     HURT    0
     jl      .fail                       ; a Dash that rides the Phase is no blast
+    xor     eax, eax
+    jmp     .ret
+.fail:
+    mov     eax, 1
+.ret:
+    mov     ebx, eax
+    call    cleanup
+    mov     eax, ebx
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; Prepared spells: the held | armed stack pressed on an empty slot is stored (raw, unpaid, nothing fires, the armed set forgotten); a stack that
+; resolves to nothing is refused; a full slot fires (Ball + Fire: 18 mana, a fire Ball) and empties; a
+; failed cast (mana 5) keeps the slot and takes nothing; a full slot ignores the runes stacked, and does
+; not store them
+test_spell_prepared:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    call    world_clear
+    call    fixture
+    movss   xmm0, [k_yaw0]
+    call    aim
+    mov     dword [spells_armed], R(FIRE)   ; ---- prepare Ball (held) + Fire (armed) in slot 0
+    xor     edi, edi
+    mov     esi, R(BALL)
+    call    slotpress
+    cmp     eax, 1
+    jne     .fail
+    xor     edi, edi
+    call    rpg_prepared
+    cmp     eax, R(BALL) | R(FIRE)
+    jne     .fail
+    EXPECT_NEAR [combat_mana], 100.0
+    cmp     dword [spells_armed], 0
+    jne     .fail
+    mov     edi, 1                      ; ---- nothing stacked on an empty slot: refused
+    xor     esi, esi
+    call    slotpress
+    test    eax, eax
+    jnz     .fail
+    mov     edi, 1
+    call    rpg_prepared
+    test    eax, eax
+    jnz     .fail
+    xor     edi, edi                    ; ---- fire it
+    xor     esi, esi
+    call    slotpress
+    cmp     eax, 1
+    jne     .fail
+    EXPECT_NEAR [combat_mana], 82.0
+    cmp     dword [arrows + ARROWENT.flags], ELEM_FIRE << AF_ELEM_SHIFT
+    jne     .fail
+    xor     edi, edi
+    call    rpg_prepared
+    test    eax, eax
+    jnz     .fail
+    xor     edi, edi                    ; ---- a failed cast keeps the slot
+    mov     esi, R(BALL)
+    call    slotpress
+    SETF    [combat_mana], 5.0
+    xor     edi, edi
+    xor     esi, esi
+    call    slotpress
+    test    eax, eax
+    jnz     .fail
+    xor     edi, edi
+    call    rpg_prepared
+    cmp     eax, R(BALL)
+    jne     .fail
+    EXPECT_NEAR [combat_mana], 5.0
+    SETF    [combat_mana], 100.0        ; ---- a full slot fires; the stacked Heal is neither cast nor stored
+    xor     edi, edi
+    mov     esi, R(HEAL)
+    call    slotpress
+    cmp     eax, 1
+    jne     .fail
+    EXPECT_NEAR [combat_mana], 90.0     ; one Ball (10), no Heal (20)
+    xor     edi, edi
+    call    rpg_prepared
+    test    eax, eax
+    jnz     .fail
+    mov     edi, 1
+    call    rpg_prepared
+    test    eax, eax
+    jnz     .fail
     xor     eax, eax
     jmp     .ret
 .fail:

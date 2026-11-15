@@ -15,8 +15,10 @@ default rel
 global rune_tab, spell_fx, spells_armed, spells_held
 global spells_resolve, spells_input, spells_cast, spells_step, spells_reset, spells_preview
 global spells_proj_hit, spells_proj_end, spells_proj_steer, spells_beam_fx
+global spells_cast_stack, spells_slot, spells_prepared, spells_can_pay, spells_empty_slot
 
 extern player, mobs, surv, surv_max_health
+extern rpg_prepared, rpg_prepare_set, rpg_bar_ability, combat_mana
 extern rpg_runes, rpg_stat, rpg_stats
 extern combat_pay, combat_heal, combat_haste_t, combat_feather_t, combat_stealth_t, combat_hit_mob
 extern arrows, arrows_spawn, arrow_spell, arrow_hitmask
@@ -597,15 +599,26 @@ sp_chain:
 
 ; ---- casting ---------------------------------------------------------------------------------------
 
-; spells_cast(rdi eye float[3], rsi dir float[3] unit look direction) -> eax 1 when a spell went off, 0 when
-; the click only dry-fired: nothing castable in the stack (held | armed), a Phase with no
+; spells_cast(rdi eye float[3], rsi dir float[3]) -> eax 1 when a spell went off, 0 on a dry-fire: casts
+; the stack of the runes held | armed through spells_cast_stack; failing or not, the armed runes are forgotten
+spells_cast:
+    mov     rdx, rsi
+    mov     rsi, rdi
+    mov     edi, [spells_held]
+    or      edi, [spells_armed]
+    mov     dword [spells_armed], 0
+    mov     dword [sp_arm_t], 0
+    jmp     spells_cast_stack
+
+; spells_cast_stack(edi stack, rsi eye float[3], rdx dir float[3] unit look direction) -> eax 1 when a spell
+; went off, 0 when the click only dry-fired: nothing castable in the stack, a Phase with no
 ; room to land (sp_phase_plan) or a Dash with no horizontal look, or the mana was short (combat_pay: Blood
-; Magic pays in health, Creative pays nothing). Failing or not, the armed runes are forgotten. A cast pays,
-; runs the delivery and then the boons (there is no cooldown: the caster's speed is the limit), ends
-; stealth and swings the hand.
+; Magic pays in health, Creative pays nothing). A cast pays, runs the delivery and then the boons (there is
+; no cooldown: the caster's speed is the limit), ends stealth and swings the hand. The armed runes are left
+; alone.
 ; r12 = eye, r13 = dir, r14d = stack, then the critical roll, r15d = the delivery rune
 ; frame: SPELLPLAN @0, the Phase target float[3] @48
-spells_cast:
+spells_cast_stack:
     push    rbp
     mov     rbp, rsp
     push    rbx
@@ -614,12 +627,9 @@ spells_cast:
     push    r14
     push    r15
     sub     rsp, 72
-    mov     r12, rdi
-    mov     r13, rsi
-    mov     r14d, [spells_held]
-    or      r14d, [spells_armed]
-    mov     dword [spells_armed], 0
-    mov     dword [sp_arm_t], 0
+    mov     r12, rsi
+    mov     r13, rdx
+    mov     r14d, edi
     call    rpg_runes
     mov     edi, r14d
     mov     esi, eax
@@ -690,6 +700,146 @@ spells_cast:
     pop     r12
     pop     rbx
     pop     rbp
+    ret
+
+; spells_slot(edi slot 0..3, rsi eye float[3], rdx dir float[3]) -> eax 1 when it prepared or cast, 0 on a
+; dry-fire. The key of a Mage's bar slot: an empty slot stores the runes held | armed (as far as the
+; character knows them; nothing is paid, nothing fires; refused when they resolve to nothing); a full one
+; casts its stack (the held runes do not count) and is emptied when the spell went off, kept when it
+; dry-fired. The armed runes are forgotten when preparing.
+; rbx = slot, r12 = eye, r13 = dir; frame: SPELLPLAN @0, the stack @48
+spells_slot:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    sub     rsp, 56
+    mov     ebx, edi
+    mov     r12, rsi
+    mov     r13, rdx
+    call    rpg_prepared
+    test    eax, eax
+    jnz     .fire
+    mov     eax, [spells_held]
+    or      eax, [spells_armed]
+    mov     [rsp + 48], eax
+    mov     dword [spells_armed], 0
+    mov     dword [sp_arm_t], 0
+    call    rpg_runes
+    mov     esi, eax
+    and     eax, [rsp + 48]
+    mov     [rsp + 48], eax
+    mov     edi, eax
+    lea     rdx, [rsp]
+    call    spells_resolve
+    test    eax, eax
+    jz      .fail
+    mov     edi, ebx
+    mov     esi, [rsp + 48]
+    call    rpg_prepare_set
+    mov     edi, SND_SPELL
+    movss   xmm0, [k_vol]
+    call    audio_play
+    mov     eax, 1
+    jmp     .ret
+.fire:
+    mov     edi, eax
+    mov     rsi, r12
+    mov     rdx, r13
+    call    spells_cast_stack
+    test    eax, eax
+    jz      .ret                        ; dry-fired already: the spell stays prepared
+    mov     edi, ebx
+    xor     esi, esi
+    call    rpg_prepare_set
+    mov     eax, 1
+    jmp     .ret
+.fail:
+    mov     edi, SND_DRY_FIRE
+    movss   xmm0, [k_vol_fail]
+    call    audio_play
+    xor     eax, eax
+.ret:
+    add     rsp, 56
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; spells_prepared(edi slot, rsi SPELLPLAN* out) -> eax 1 when the slot holds a spell that resolves with the
+; runes the character has now (the plan is in *out), 0 for an empty slot or one that no longer resolves
+; rbx = out; frame: the mask @0
+spells_prepared:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    mov     rbx, rsi
+    call    rpg_prepared
+    test    eax, eax
+    jz      .ret
+    mov     [rsp], eax
+    call    rpg_runes
+    mov     esi, eax
+    mov     edi, [rsp]
+    and     edi, esi
+    mov     rdx, rbx
+    call    spells_resolve
+.ret:
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; spells_can_pay(edi mana cost) -> eax 1 when combat_pay would accept it: always in Creative; with Blood
+; Magic when the health is above ceil(cost / 5); otherwise when the mana covers it (leaf)
+spells_can_pay:
+    mov     eax, 1
+    cmp     dword [game_mode], MODE_CREATIVE
+    je      .ret
+    test    dword [rpg_keystones], 1 << KS_BLOOD_MAGIC
+    jnz     .blood
+    cvtsi2ss xmm0, edi
+    comiss  xmm0, [combat_mana]
+    jbe     .ret
+    xor     eax, eax
+.ret:
+    ret
+.blood:
+    lea     eax, [rdi + 4]
+    xor     edx, edx
+    mov     ecx, 5
+    div     ecx
+    cmp     [surv + SURVIVAL.health], eax
+    setg    al
+    movzx   eax, al
+    ret
+
+; spells_empty_slot() -> eax the lowest bar slot with no bound ability and no prepared spell, -1 when none
+spells_empty_slot:
+    push    rbx
+    xor     ebx, ebx
+.l:
+    mov     edi, ebx
+    call    rpg_bar_ability
+    test    eax, eax
+    jns     .next                       ; an ability lives there
+    mov     edi, ebx
+    call    rpg_prepared
+    test    eax, eax
+    jz      .found
+.next:
+    inc     ebx
+    cmp     ebx, NUM_ABILITY_SLOTS
+    jb      .l
+    mov     eax, -1
+    pop     rbx
+    ret
+.found:
+    mov     eax, ebx
+    pop     rbx
     ret
 
 ; sp_boons(rdi plan): Heal restores max(6, a fifth of the maximum health), Haste walks 30 % faster for 600
