@@ -744,6 +744,13 @@ spells_slot:
     mov     eax, 1
     jmp     .ret
 .fire:
+    mov     edi, ebx                    ; a rune lost to a respec makes it stuck: dry-fire, the slot stays
+    lea     rsi, [rsp]
+    call    spells_prepared
+    test    eax, eax
+    jz      .fail
+    mov     edi, ebx
+    call    rpg_prepared
     mov     edi, eax
     mov     rsi, r12
     mov     rdx, r13
@@ -769,7 +776,8 @@ spells_slot:
     ret
 
 ; spells_prepared(edi slot, rsi SPELLPLAN* out) -> eax 1 when the slot holds a spell that resolves with the
-; runes the character has now (the plan is in *out), 0 for an empty slot or one that no longer resolves
+; runes the character has now (the plan is in *out), 0 for an empty slot, one that holds a rune the
+; character no longer has (a respec) or one that resolves to nothing
 ; rbx = out; frame: the mask @0
 spells_prepared:
     push    rbp
@@ -784,9 +792,14 @@ spells_prepared:
     call    rpg_runes
     mov     esi, eax
     mov     edi, [rsp]
-    and     edi, esi
+    not     eax
+    test    edi, eax
+    jnz     .none                       ; a lost rune: the spell is stuck, not a weaker one
     mov     rdx, rbx
     call    spells_resolve
+    jmp     .ret
+.none:
+    xor     eax, eax
 .ret:
     add     rsp, 8
     pop     rbx

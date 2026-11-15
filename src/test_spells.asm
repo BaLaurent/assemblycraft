@@ -1561,6 +1561,23 @@ test_spell_prepared:
     call    rpg_prepared
     test    eax, eax
     jnz     .fail
+    SETF    [combat_mana], 100.0        ; ---- a rune lost to a respec: dry-fire, no weaker spell, the slot stays
+    xor     edi, edi
+    mov     esi, R(BALL) | R(FIRE)
+    call    slotpress
+    cmp     eax, 1
+    jne     .fail
+    mov     word [rpg_ext + RPGEXT.runes], R(BALL)
+    xor     edi, edi
+    xor     esi, esi
+    call    slotpress
+    test    eax, eax
+    jnz     .fail
+    xor     edi, edi
+    call    rpg_prepared
+    cmp     eax, R(BALL) | R(FIRE)
+    jne     .fail
+    EXPECT_NEAR [combat_mana], 100.0
     xor     eax, eax
     jmp     .ret
 .fail:
