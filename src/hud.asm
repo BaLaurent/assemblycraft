@@ -39,6 +39,7 @@ extern rpg_title, rpg_ability_info, rpg_ability_tile, quests_current, quests_pro
 extern combat_mana, combat_stamina, combat_max_mana, combat_max_stamina, combat_stealth_t
 extern abilities_cd, abilities_cd_total, structures_nearest
 extern rpg_runes, spells_held, spells_armed, spells_preview
+extern spells_prepared, spells_can_pay, spells_empty_slot, rpg_prepared, str_len
 extern game_heavy_s, combat_burn_t, combat_chill_t, combat_poison_t
 extern item_gear, gear_name, gear_rarity, gear_rarity_color, rpg_points, rpg_attr_points
 extern mob_affix_name
@@ -73,6 +74,7 @@ f_2_5:      dd 2.5                      ; seconds a banner stays
 f_half:     dd 0.5                      ; seconds LMB must be held for the gold heavy-attack crosshair
 s_level_l:  db "Level ", 0
 s_hint_l:   db " (", 0
+s_prep_hint: db "  (an empty slot key prepares it)", 0
 ; mob status pips under the health bar: MOB timer offset, colour
 pip_tab:
     dd MOB.burn_t, RGBA(255, 120, 30, 255)
@@ -1437,7 +1439,13 @@ hud_abilities:
     call    rpg_bar_ability
     mov     r14d, eax
     test    eax, eax
-    js      .label                      ; nothing bound: the backing and the key only
+    jns     .bound
+    mov     edi, r13d                   ; nothing bound: a prepared spell, else the backing and the key only
+    lea     esi, [r15 + 2]
+    lea     edx, [r12 + 3]
+    call    hud_prepared
+    jmp     .label
+.bound:
     cmp     dword [game_mode], MODE_SURVIVAL
     jne     .sweep                      ; creative pays nothing
     mov     edi, r14d
@@ -1535,6 +1543,70 @@ hud_abilities:
     sub     ecx, 8                      ; the top of the key labels
     cmp     dword [rsp + 8], 0
     cmovne  eax, ecx
+    add     rsp, 56
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; hud_prepared(edi slot, esi x, edx y): the runes prepared in a bar slot, drawn in the 16 x 16 icon box at
+; (x, y) as up to four 8 px rune icons (2 x 2, rune order); red while the mana for the spell is short.
+; Nothing for an empty slot or one that no longer resolves. Only the stored runes are drawn (not an
+; implicit Ball)
+; ebx = runes left to draw, r12d = x, r13d = y, r14d = icons so far, r15d = tint; frame: SPELLPLAN @0, slot @48
+hud_prepared:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    push    r14
+    push    r15
+    sub     rsp, 56
+    mov     [rsp + 48], edi
+    mov     r12d, esi
+    mov     r13d, edx
+    lea     rsi, [rsp]
+    call    spells_prepared
+    test    eax, eax
+    jz      .ret
+    mov     r15d, WHITE
+    mov     edi, [rsp + SPELLPLAN.cost]
+    call    spells_can_pay
+    test    eax, eax
+    jnz     .paid
+    mov     r15d, RGBA(255, 90, 90, 255)
+.paid:
+    mov     edi, [rsp + 48]
+    call    rpg_prepared
+    and     eax, [rsp + SPELLPLAN.runes]
+    mov     ebx, eax
+    xor     r14d, r14d
+.icon:
+    test    ebx, ebx
+    jz      .ret
+    cmp     r14d, 4
+    jae     .ret
+    bsf     eax, ebx
+    btr     ebx, eax
+    lea     edi, [rax + RUNE_FIRST]
+    mov     esi, r14d
+    and     esi, 1
+    shl     esi, 3
+    add     esi, r12d
+    mov     edx, r14d
+    shr     edx, 1
+    shl     edx, 3
+    add     edx, r13d
+    mov     ecx, 8
+    mov     r8d, r15d
+    call    ui_item_icon_tint
+    inc     r14d
+    jmp     .icon
+.ret:
     add     rsp, 56
     pop     r15
     pop     r14
@@ -1729,6 +1801,20 @@ hud_spells:
     and     ecx, 0xFFFFFF
     or      ecx, [rsp + 232]
     mov     ebx, ecx
+    test    r12d, r12d
+    jz      .sized
+    call    spells_empty_slot
+    test    eax, eax
+    js      .sized                      ; no free slot: nothing to say
+    lea     rdi, [rsp]
+    call    str_len
+    cmp     eax, 150
+    ja      .sized                      ; the 192 byte buffer has no room for the hint
+    lea     rdi, [rsp + rax]
+    lea     rsi, [s_prep_hint]
+    call    str_append
+    mov     byte [rax], 0
+.sized:
     lea     rdi, [rsp]
     mov     esi, 1
     call    ui_text_width
