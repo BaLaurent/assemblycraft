@@ -15,12 +15,12 @@ default rel
 global rune_tab, spell_fx, spells_armed, spells_held
 global spells_resolve, spells_input, spells_cast, spells_step, spells_reset, spells_preview
 global spells_proj_hit, spells_proj_end, spells_proj_steer, spells_beam_fx
-global spells_cast_stack, spells_slot, spells_prepared, spells_can_pay, spells_empty_slot
+global spells_cast_stack, spells_slot, spells_prepared, spells_empty_slot
 
 extern player, mobs, surv, surv_max_health
 extern rpg_prepared, rpg_prepare_set, rpg_bar_ability, combat_mana
 extern rpg_runes, rpg_stat, rpg_stats
-extern combat_pay, combat_heal, combat_haste_t, combat_feather_t, combat_stealth_t, combat_hit_mob
+extern combat_pay, combat_blood_cost, combat_heal, combat_haste_t, combat_feather_t, combat_stealth_t, combat_hit_mob
 extern arrows, arrows_spawn, arrow_spell, arrow_hitmask
 extern mobs_raycast_skip, mob_is_hostile, raycast, ray_aabb
 extern explode_magic, fx_burst
@@ -804,30 +804,6 @@ spells_prepared:
     add     rsp, 8
     pop     rbx
     pop     rbp
-    ret
-
-; spells_can_pay(edi mana cost) -> eax 1 when combat_pay would accept it: always in Creative; with Blood
-; Magic when the health is above ceil(cost / 5); otherwise when the mana covers it (leaf)
-spells_can_pay:
-    mov     eax, 1
-    cmp     dword [game_mode], MODE_CREATIVE
-    je      .ret
-    test    dword [rpg_keystones], 1 << KS_BLOOD_MAGIC
-    jnz     .blood
-    cvtsi2ss xmm0, edi
-    comiss  xmm0, [combat_mana]
-    jbe     .ret
-    xor     eax, eax
-.ret:
-    ret
-.blood:
-    lea     eax, [rdi + 4]
-    xor     edx, edx
-    mov     ecx, 5
-    div     ecx
-    cmp     [surv + SURVIVAL.health], eax
-    setg    al
-    movzx   eax, al
     ret
 
 ; spells_empty_slot() -> eax the lowest bar slot with no bound ability and no prepared spell, -1 when none
@@ -1995,11 +1971,9 @@ spells_preview:
     lea     r13, [s_mana]
     test    dword [rpg_keystones], 1 << KS_BLOOD_MAGIC
     jz      .amount
-    lea     eax, [rdi + 4]              ; Blood Magic pays ceil(mana / 5) health (combat_pay)
-    xor     edx, edx
-    mov     ecx, 5
-    div     ecx
-    mov     edi, eax
+    cvtsi2ss xmm0, edi                  ; Blood Magic pays ceil(mana / 5) health (combat_pay)
+    call    combat_blood_cost
+    mov     edi, ecx
     lea     r13, [s_health]
 .amount:
     mov     rsi, r8

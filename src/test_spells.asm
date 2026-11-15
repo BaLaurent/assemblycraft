@@ -10,13 +10,13 @@ default rel
 
 global test_spell_resolve, test_spell_ball, test_spell_pierce_chain, test_spell_laser, test_spell_nova_frost
 global test_spell_phase, test_spell_multi_element, test_spell_seek, test_spell_boons, test_spell_arming
-global test_spell_blood_magic, test_spell_preview, test_spell_dash_burst, test_spell_cost_matches_preview, test_spell_phase_rider, test_spell_dash_rider, test_spell_prepared
+global test_spell_blood_magic, test_spell_preview, test_spell_dash_burst, test_spell_cost_matches_preview, test_spell_phase_rider, test_spell_dash_rider, test_spell_prepared, test_combat_can_pay
 
 extern world_clear, world_set, mobs, mobs_clear, mob_spawn
 extern arrows, arrows_clear, arrows_step
 extern tnt_clear, drops_clear, inv_clear, inv_sel, fx_clear, fx_count
 extern abilities_reset, rpg_reset, rpg_ext, rpg_stats, rpg_keystones, gear_powers
-extern combat_reset, combat_mana, combat_haste_t, combat_feather_t, combat_speed_mult
+extern combat_reset, combat_mana, combat_can_pay, combat_stamina, combat_haste_t, combat_feather_t, combat_speed_mult
 extern game_mode, game_time, settings, surv, surv_max_health, survival_reset
 extern player, body_init, rng_seed, player_eye, player_forward, str_eq, str_len
 extern spells_resolve, spells_input, spells_cast, spells_step, spells_reset, spells_preview
@@ -1578,6 +1578,55 @@ test_spell_prepared:
     cmp     eax, R(BALL) | R(FIRE)
     jne     .fail
     EXPECT_NEAR [combat_mana], 100.0
+    xor     eax, eax
+    jmp     .ret
+.fail:
+    mov     eax, 1
+.ret:
+    mov     ebx, eax
+    call    cleanup
+    mov     eax, ebx
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; CANPAY res, cost, answer: combat_can_pay(res, cost) must answer 0 or 1; fails the test otherwise
+%macro CANPAY 3
+    mov     edi, %1
+    mov     eax, %2
+    cvtsi2ss xmm0, eax
+    call    combat_can_pay
+    cmp     eax, %3
+    jne     .fail
+%endmacro
+
+; combat_can_pay says what combat_pay would do and takes nothing: mana 10 pays a cost of 10 and not 11; stamina
+; likewise; with Blood Magic the mana does not matter, the health must be above ceil(cost / 5) (health 2 for
+; a cost of 10: no, 3: yes); Creative always pays
+test_combat_can_pay:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    call    world_clear
+    call    fixture
+    SETF    [combat_mana], 10.0
+    SETF    [combat_stamina], 4.0
+    CANPAY  RES_MANA, 10, 1
+    CANPAY  RES_MANA, 11, 0
+    CANPAY  RES_STAMINA, 4, 1
+    CANPAY  RES_STAMINA, 5, 0
+    EXPECT_NEAR [combat_mana], 10.0     ; nothing was taken
+    or      dword [rpg_keystones], 1 << KS_BLOOD_MAGIC
+    SETF    [combat_mana], 0.0
+    mov     dword [surv + SURVIVAL.health], 2
+    CANPAY  RES_MANA, 10, 0
+    mov     dword [surv + SURVIVAL.health], 3
+    CANPAY  RES_MANA, 10, 1
+    CANPAY  RES_MANA, 11, 0             ; ceil(11 / 5) = 3: the health must be above it
+    mov     dword [game_mode], MODE_CREATIVE
+    CANPAY  RES_MANA, 999, 1
     xor     eax, eax
     jmp     .ret
 .fail:

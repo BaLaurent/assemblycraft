@@ -16,7 +16,7 @@ global combat_slow_t, combat_spend_t, combat_bullseye_t, combat_fanhammer_t, com
 global combat_burn_t, combat_chill_t, combat_poison_t, combat_poison, combat_phoenix_cd
 global combat_hitstop, combat_hit_flags, combat_life_carry, combat_attacker
 global combat_reset, combat_refill, combat_max_mana, combat_max_stamina, combat_step
-global combat_spend, combat_pay, combat_set_guard, combat_dodge, combat_melee, combat_heavy
+global combat_spend, combat_pay, combat_can_pay, combat_blood_cost, combat_set_guard, combat_dodge, combat_melee, combat_heavy
 global player_take_hit, combat_speed_mult, combat_crit_roll, combat_crit_mult, combat_heal
 global combat_hit_mob, combat_calc, combat_weapon_preview, combat_kb_mult, combat_player_status
 global combat_hit_player, combat_melee_player, combat_fang_kill, combat_fang_slot, combat_fang_t
@@ -322,6 +322,42 @@ combat_spend:
     xor     eax, eax
     ret
 
+; combat_blood_cost(xmm0 mana) -> ecx the health Blood Magic takes for that much mana: one point per 5,
+; rounded up (leaf; clobbers xmm0)
+combat_blood_cost:
+    divss   xmm0, [k_5]
+    roundss xmm0, xmm0, 10              ; ceil
+    cvttss2si ecx, xmm0
+    ret
+
+; combat_can_pay(edi res, xmm0 amount) -> eax 1 when combat_pay would pay it, taking nothing: Creative
+; always; mana with Blood Magic when the health is above its cost in health; else when the pool
+; (RES_STAMINA or RES_MANA) holds the amount (leaf)
+combat_can_pay:
+    mov     eax, 1
+    cmp     dword [game_mode], MODE_CREATIVE
+    je      .ret
+    cmp     edi, RES_MANA
+    jne     .stamina
+    test    dword [rpg_keystones], 1 << KS_BLOOD_MAGIC
+    jnz     .blood
+    movss   xmm1, [combat_mana]
+    jmp     .cmp
+.stamina:
+    movss   xmm1, [combat_stamina]
+.cmp:
+    ucomiss xmm1, xmm0
+    jae     .ret
+    xor     eax, eax
+.ret:
+    ret
+.blood:
+    call    combat_blood_cost
+    xor     eax, eax
+    cmp     dword [surv + SURVIVAL.health], ecx
+    setg    al
+    ret
+
 ; combat_pay(edi res, xmm0 amount) -> eax 1 if paid. What an ability or a bolt costs: RES_STAMINA
 ; or RES_MANA, as combat_spend, except that with Blood Magic mana is paid in health, one point per
 ; 5 mana (rounded up), which must leave at least 1 health. Creative always pays, and takes nothing.
@@ -332,9 +368,7 @@ combat_pay:
     jne     .spend
     test    dword [rpg_keystones], 1 << KS_BLOOD_MAGIC
     jz      .spend
-    divss   xmm0, [k_5]
-    roundss xmm0, xmm0, 10              ; ceil
-    cvttss2si ecx, xmm0
+    call    combat_blood_cost
     mov     eax, [surv + SURVIVAL.health]
     cmp     eax, ecx
     jle     .short                      ; the cost must leave some health

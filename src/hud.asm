@@ -39,7 +39,7 @@ extern rpg_title, rpg_ability_info, rpg_ability_tile, quests_current, quests_pro
 extern combat_mana, combat_stamina, combat_max_mana, combat_max_stamina, combat_stealth_t
 extern abilities_cd, abilities_cd_total, structures_nearest
 extern rpg_runes, spells_held, spells_armed, spells_preview
-extern spells_prepared, spells_can_pay, spells_empty_slot, rpg_prepared, str_len
+extern spells_prepared, combat_can_pay, spells_empty_slot, rpg_prepared, str_len
 extern game_heavy_s, combat_burn_t, combat_chill_t, combat_poison_t
 extern item_gear, gear_name, gear_rarity, gear_rarity_color, rpg_points, rpg_attr_points
 extern mob_affix_name
@@ -1446,31 +1446,14 @@ hud_abilities:
     call    hud_prepared
     jmp     .label
 .bound:
-    cmp     dword [game_mode], MODE_SURVIVAL
-    jne     .sweep                      ; creative pays nothing
     mov     edi, r14d
     call    rpg_ability_info
-    cvtsi2ss xmm1, dword [rax + ABILINFO.cost]
-    movss   xmm0, [combat_stamina]
-    cmp     dword [rax + ABILINFO.resource], RES_MANA
-    jne     .have
-    test    dword [rpg_keystones], 1 << KS_BLOOD_MAGIC
-    jnz     .blood
-    movss   xmm0, [combat_mana]
-.have:
-    comiss  xmm0, xmm1
-    jae     .sweep
-.short:
+    cvtsi2ss xmm0, dword [rax + ABILINFO.cost]
+    mov     edi, [rax + ABILINFO.resource]
+    call    combat_can_pay              ; creative pays nothing, Blood Magic pays in health
+    test    eax, eax
+    jnz     .sweep
     mov     dword [rsp], RGBA(255, 90, 90, 255)         ; the resource is short: red
-    jmp     .sweep
-.blood:
-    mov     eax, [rax + ABILINFO.cost]  ; Blood Magic pays ceil(cost / 5) health, leaving at least 1
-    add     eax, 4
-    xor     edx, edx
-    mov     ecx, 5
-    div     ecx
-    cmp     [surv + SURVIVAL.health], eax
-    jle     .short
 .sweep:
     lea     rcx, [abilities_cd]
     mov     eax, [rcx + r14*4]          ; steps left
@@ -1574,8 +1557,9 @@ hud_prepared:
     mov     r15d, RGBA(255, 90, 90, 255) ; red: it cannot be cast with the runes known now, or the mana is short
     test    eax, eax
     jz      .stuck
-    mov     edi, [rsp + SPELLPLAN.cost]
-    call    spells_can_pay
+    mov     edi, RES_MANA
+    cvtsi2ss xmm0, dword [rsp + SPELLPLAN.cost]
+    call    combat_can_pay
     test    eax, eax
     mov     r15d, WHITE
     jnz     .paid
