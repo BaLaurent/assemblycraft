@@ -4,14 +4,14 @@
 
 **Goal:** The Mage's four bar slots (Q/G/V/X) hold prepared rune combinations: an empty slot key stores the stacked runes, a full slot key casts it and empties the slot.
 
-**Architecture:** Storage lives in `rpg_ext` (`RPGEXT.prepared`, 4 x u16) behind two accessors in `rpg.asm`, like `.runes`. `spells.asm` splits `spells_cast` into a stack-taking core (`spells_cast_stack`) and adds `spells_slot`, the only place deciding prepare vs fire. `game.asm` routes a Mage's unbound slot press to `spells_slot`; `hud.asm` draws the stored runes in the slot.
+**Architecture:** Storage lives in `rpg_ext` (`RPGEXT.prepared`, 4 x u16) behind two accessors in `rpg.asm`, like `.runes`. `spells.asm` splits `spells_cast` into a stack-taking core (`spells_cast_stack`) and adds `spells_slot`, the only place deciding prepare vs fire. `game.asm` routes an unbound slot press to `spells_slot`; `hud.asm` draws the stored runes in the slot.
 
 **Tech Stack:** x86-64 NASM, SysV ABI (rsp 16-aligned at calls; rbx, rbp, r12-r15 callee-saved), self-test via `make test` (`./build/assemblycraft --selftest`).
 
 ## Global Constraints
 
 Spec: `docs/superpowers/specs/2026-11-15-assemblycraft-prepared-spells-design.md`.
-- Mage only; a slot that binds an ability keeps casting it.
+- Per-slot rule, no archetype test: a bar slot that binds no ability (`rpg_bar_ability(slot) == -1`) is a prepare/fire slot; a slot that binds an ability keeps casting it. For a pure Mage that is every slot. (The archetype is derived from rank spending and can flip, so it is not used.)
 - Prepare: costs no mana, fires nothing, stores `stack & rpg_runes()`; refused (dry-fire, slot stays empty) when `spells_resolve` returns 0; clears the armed set.
 - Fire: the stored mask is re-resolved against the current `rpg_runes()`; mana is paid at the cast; success empties the slot; failure dry-fires and keeps it. Runes stacked at that moment are ignored.
 - No discard gesture. Direct cast (stack + Cast key) unchanged.
@@ -429,12 +429,13 @@ If a name is already defined elsewhere (`k_vol`, `SND_SPELL`) it is a build erro
 ### Task 3: Route the Mage's slot keys
 
 **Files:**
-- Modify: `src/game.asm` (externs near line 44-45; the ability loop at ~1892-1907), `src/rpg.asm` (`global` line 28 if `rpg_archetype` is absent)
+- Modify: `src/game.asm` (externs near line 44-45; the ability loop at ~1892-1907), 
 
 **Interfaces:**
-- Consumes: `spells_slot`, `rpg_bar_ability`, `rpg_archetype() -> eax` (1..5, `ARCH_MAGE` = 2).
+- Consumes: `spells_slot`, `rpg_bar_ability(edi slot) -> eax ability id or -1`.
 
-- [ ] **Step 1:** `grep -n "rpg_archetype\b" src/rpg.asm | head -3` and `grep -n "^global" src/rpg.asm | head` - if `rpg_archetype` is not exported, add it to the `global` list. In `game.asm` add `spells_slot` to the `extern spells_input...` line 45 and `extern rpg_bar_ability, rpg_archetype` (skip any already declared; a duplicate `extern` is harmless to NASM).
+
+- [ ] **Step 1:** In `game.asm` add `spells_slot` to the `extern spells_input...` line 45 and `extern rpg_bar_ability` (skip any already declared; a duplicate `extern` is harmless to NASM).
 
 - [ ] **Step 2: Implement.** Replace
 ```nasm
@@ -452,10 +453,7 @@ with
     call    rpg_bar_ability
     test    eax, eax
     jns     .plain_ability              ; a bound ability keeps casting as an ability
-    call    rpg_archetype
-    cmp     eax, ARCH_MAGE
-    jne     .plain_ability
-    mov     edi, ebx                    ; a Mage's free slot holds a prepared spell
+    mov     edi, ebx                    ; a slot with no ability holds a prepared spell
     lea     rsi, [rsp + F_EYE]
     lea     rdx, [rsp + F_DIR]
     call    spells_slot
@@ -490,9 +488,9 @@ Wait: `spells_slot` is also reachable seated in a vehicle, unlike the Cast key. 
 - Modify: `src/hud.asm` (externs line 37; `hud_abilities` ~1437-1441; new `hud_prepared` after `hud_abilities`; `hud_spells` ~1757-1760; string in rodata)
 
 **Interfaces:**
-- Consumes: `spells_prepared`, `spells_can_pay`, `spells_empty_slot`, `rpg_prepared`, `rpg_archetype`, `ui_item_icon_tint(edi id, esi x, edx y, ecx size, r8d rgba)`, `str_len`, `str_append`.
+- Consumes: `spells_prepared`, `spells_can_pay`, `spells_empty_slot`, `rpg_prepared`, `ui_item_icon_tint(edi id, esi x, edx y, ecx size, r8d rgba)`, `str_len`, `str_append`.
 
-- [ ] **Step 1: Externs and string.** `extern spells_prepared, spells_can_pay, spells_empty_slot, rpg_prepared, rpg_archetype, str_len, str_append` (skip any already declared). In a string section of hud.asm: `s_prep_hint: db "  (an empty slot key prepares it)", 0`.
+- [ ] **Step 1: Externs and string.** `extern spells_prepared, spells_can_pay, spells_empty_slot, rpg_prepared, str_len, str_append` (skip any already declared). In a string section of hud.asm: `s_prep_hint: db "  (an empty slot key prepares it)", 0`.
 
 - [ ] **Step 2: `hud_abilities` hook.** Replace
 ```nasm
@@ -583,9 +581,6 @@ hud_prepared:
 ```nasm
     test    r12d, r12d
     jz      .sized
-    call    rpg_archetype
-    cmp     eax, ARCH_MAGE
-    jne     .sized
     call    spells_empty_slot
     test    eax, eax
     js      .sized                      ; no free slot: nothing to say
@@ -615,7 +610,7 @@ Check `grep -n "^str_len" -B3 src/*.asm` first: if `str_len` does not return the
   2. Press Q again: a fire Ball flies, mana drops by 18, the slot empties.
   3. Prepare two slots, drain mana below the cost: the icons turn red; pressing the key dry-fires and the slot keeps its spell.
   4. Save, reload: the slots are still prepared.
-  5. A Warrior's Q still fires its ability.
+  5. A Warrior's Q still fires its ability (a slot with a bound ability is untouched).
   Fix what the screenshots show before committing.
 
 - [ ] **Step 2: Docs.** README: one short paragraph under the runes description: "A Mage's four bar keys hold prepared spells: stack runes and press an empty slot key to store the combination, press it again to cast it (mana is paid then) and empty the slot." Add to the runes spec's closing notes: "Prepared spells: see 2026-11-15-assemblycraft-prepared-spells-design.md."
@@ -626,6 +621,6 @@ Check `grep -n "^str_len" -B3 src/*.asm` first: if `str_len` does not return the
 
 ## Self-review
 
-- **Spec coverage:** prepare rules, refused empty stack, armed cleared, fire + re-resolve + pay at cast + empties, failed keeps slot, stacked runes ignored (Task 2 test); no discard, direct cast untouched (`spells_cast` wrapper, Task 2); save layout, old saves, `ext_reset` (Task 1); Mage-only and bound-ability guard (Task 3, and the spec amendment); HUD icons, red tint, hint (Task 4); tests (Tasks 1-2) and live check (Task 5). Non-Mage press reaching `abilities_use` is covered by the live check only (routing is wiring).
+- **Spec coverage:** prepare rules, refused empty stack, armed cleared, fire + re-resolve + pay at cast + empties, failed keeps slot, stacked runes ignored (Task 2 test); no discard, direct cast untouched (`spells_cast` wrapper, Task 2); save layout, old saves, `ext_reset` (Task 1); per-slot bound-ability rule (Task 3, hint, and the spec amendment); HUD icons, red tint, hint (Task 4); tests (Tasks 1-2) and live check (Task 5). Non-Mage press reaching `abilities_use` is covered by the live check only (routing is wiring).
 - **Placeholders:** none; the one conditional (`str_len` return) names its fallback.
 - **Names:** `rpg_prepared`, `rpg_prepare_set`, `spells_cast_stack`, `spells_slot`, `spells_prepared`, `spells_can_pay`, `spells_empty_slot`, `hud_prepared`, `RPGEXT.prepared` are used identically across tasks.
