@@ -1325,13 +1325,17 @@ struc RPGEXT
     .bonus_sp: resw 1                   ; debug menu: skill points granted on top of the level
     .bonus_ap: resw 1                   ; ... and attribute points
     .runes:   resw 1                    ; runes learned from Rune items (bit r = rune r); the web's are derived
-    .pad2:    resb 74
+    .prepared: resw 4                   ; the Mage's prepared spells: the rune stack of each bar slot, 0 = empty
+    .pad2:    resb 66
 endstruc
 %if RPGEXT_size != 256
 %error "RPGEXT must be 256 bytes"
 %endif
 %if RPGEXT.runes != 180
 %error "RPGEXT.runes is at +180"
+%endif
+%if RPGEXT.prepared != 182
+%error "RPGEXT.prepared is at +182"
 %endif
 
 ; spells.asm rune table record
