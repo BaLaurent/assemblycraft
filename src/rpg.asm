@@ -1132,6 +1132,27 @@ rpg_learn_rune:
     pop     rbx
     ret
 
+; rpg_prepared(edi slot) -> eax the rune stack prepared in bar slot 0..3, 0 for an empty slot or no such
+; slot (leaf)
+rpg_prepared:
+    xor     eax, eax
+    cmp     edi, NUM_ABILITY_SLOTS
+    jae     .ret
+    lea     rdx, [rpg_ext + RPGEXT.prepared]
+    movzx   eax, word [rdx + rdi*2]
+.ret:
+    ret
+
+; rpg_prepare_set(edi slot, esi mask): bar slot 0..3 now holds that rune stack (0 empties it); another
+; slot is ignored (leaf)
+rpg_prepare_set:
+    cmp     edi, NUM_ABILITY_SLOTS
+    jae     .ret
+    lea     rdx, [rpg_ext + RPGEXT.prepared]
+    mov     [rdx + rdi*2], si
+.ret:
+    ret
+
 ; rpg_rune_banner(rdi name zstr): the banner "Rune learned: <name>" (the web's Rune node, a Rune item)
 ; rbx = name; frame: the line, 64 bytes
 rpg_rune_banner:
