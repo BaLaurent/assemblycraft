@@ -43,6 +43,7 @@ extern combat_speed_mult, combat_crit_roll, combat_max_mana
 extern combat_guard_t, combat_hitstop, combat_mana, combat_stamina
 extern abilities_reset, abilities_step, abilities_use, abilities_staff_bolt, abilities_shift
 extern spells_input, spells_cast, spells_step, spells_reset
+extern spells_slot, rpg_bar_ability
 extern dmgnum_clear, dmgnum_step, dmgnum_shift
 extern structures_reset, structures_step, structures_refresh, structures_shift
 extern events_reset, events_shift
@@ -1897,6 +1898,20 @@ game_frame:
     cmp     dword [plane_riding], 0
     jne     .next_ability               ; the key of Ability 3 (V) flips the plane's view while seated
 .use_ability:
+    mov     edi, ebx
+    call    rpg_bar_ability
+    test    eax, eax
+    jns     .plain_ability              ; a bound ability keeps casting as an ability
+    cmp     dword [plane_riding], 0     ; seated in a plane or a boat: no spells
+    jne     .next_ability
+    cmp     dword [boat_riding], 0
+    jne     .next_ability
+    mov     edi, ebx                    ; a slot with no ability holds a prepared spell
+    lea     rsi, [rsp + F_EYE]
+    lea     rdx, [rsp + F_DIR]
+    call    spells_slot
+    jmp     .next_ability
+.plain_ability:
     mov     edi, ebx
     lea     rsi, [rsp + F_EYE]
     lea     rdx, [rsp + F_DIR]
