@@ -1,0 +1,99 @@
+# web/externs.def - every library function the game calls (see tools/x86rc/externs.py for the grammar).
+# ---- OpenGL 1.x fixed function (web: web/web_gl.c over WebGL 2) ----
+void glActiveTexture(unsigned) web=ffp_glActiveTexture
+void glAlphaFunc(unsigned, float) web=ffp_glAlphaFunc
+void glBegin(unsigned) web=ffp_glBegin
+void glBindBuffer(unsigned, unsigned) web=ffp_glBindBuffer
+void glBindTexture(unsigned, unsigned) web=ffp_glBindTexture
+void glBlendFunc(unsigned, unsigned) web=ffp_glBlendFunc
+void glBufferData(unsigned, ssize, ptr, unsigned) web=ffp_glBufferData
+void glClear(unsigned) web=ffp_glClear
+void glClearColor(float, float, float, float) web=ffp_glClearColor
+void glClientActiveTexture(unsigned) web=ffp_glClientActiveTexture
+void glColor3f(float, float, float) web=ffp_glColor3f
+void glColor4f(float, float, float, float) web=ffp_glColor4f
+void glColor4ub(u8, u8, u8, u8) web=ffp_glColor4ub
+void glColorPointer(int, unsigned, int, ptr) web=ffp_glColorPointer
+void glDepthMask(u8) web=ffp_glDepthMask
+void glDisable(unsigned) web=ffp_glDisable
+void glDisableClientState(unsigned) web=ffp_glDisableClientState
+void glDrawArrays(unsigned, int, int) web=ffp_glDrawArrays
+void glEnable(unsigned) web=ffp_glEnable
+void glEnableClientState(unsigned) web=ffp_glEnableClientState
+void glEnd() web=ffp_glEnd
+void glFogf(unsigned, float) web=ffp_glFogf
+void glFogfv(unsigned, ptr) web=ffp_glFogfv
+void glFogi(unsigned, int) web=ffp_glFogi
+void glFrustum(double, double, double, double, double, double) web=ffp_glFrustum
+void glGenBuffers(int, ptr) web=ffp_glGenBuffers
+void glGenTextures(int, ptr) web=ffp_glGenTextures
+void glGetFloatv(unsigned, ptr) web=ffp_glGetFloatv
+u8 glIsEnabled(unsigned) web=ffp_glIsEnabled
+void glLineWidth(float) web=ffp_glLineWidth
+void glLoadIdentity() web=ffp_glLoadIdentity
+void glMatrixMode(unsigned) web=ffp_glMatrixMode
+void glMultiTexCoord2f(unsigned, float, float) web=ffp_glMultiTexCoord2f
+void glOrtho(double, double, double, double, double, double) web=ffp_glOrtho
+void glPixelStorei(unsigned, int) web=ffp_glPixelStorei
+void glPopMatrix() web=ffp_glPopMatrix
+void glPushMatrix() web=ffp_glPushMatrix
+void glRotatef(float, float, float, float) web=ffp_glRotatef
+void glScalef(float, float, float) web=ffp_glScalef
+void glScissor(int, int, int, int) web=ffp_glScissor
+void glTexCoord2i(int, int) web=ffp_glTexCoord2i
+void glTexCoordPointer(int, unsigned, int, ptr) web=ffp_glTexCoordPointer
+void glTexEnvi(unsigned, unsigned, int) web=ffp_glTexEnvi
+void glTexImage2D(unsigned, int, int, int, int, int, unsigned, unsigned, ptr) web=ffp_glTexImage2D
+void glTexParameteri(unsigned, unsigned, int) web=ffp_glTexParameteri
+void glTranslatef(float, float, float) web=ffp_glTranslatef
+void glVertex2f(float, float) web=ffp_glVertex2f
+void glVertex2i(int, int) web=ffp_glVertex2i
+void glVertex3f(float, float, float) web=ffp_glVertex3f
+void glVertexPointer(int, unsigned, int, ptr) web=ffp_glVertexPointer
+void glViewport(int, int, int, int) web=ffp_glViewport
+# ---- GLFW 3 (web: Emscripten -sUSE_GLFW=3, with the overrides in web/web_glfw.c) ----
+int glfwInit()
+void glfwTerminate()
+void glfwWindowHint(int, int)
+void glfwWindowHintString(int, ptr)
+ptr glfwCreateWindow(int, int, ptr, ptr, ptr)
+void glfwDestroyWindow(ptr)
+void glfwMakeContextCurrent(ptr)
+void glfwSwapInterval(int) web=web_glfwSwapInterval
+int glfwWindowShouldClose(ptr)
+void glfwSetWindowShouldClose(ptr, int)
+void glfwPollEvents() after=rc_after_poll yield
+void glfwSwapBuffers(ptr) after=rc_after_swap yield
+double glfwGetTime()
+void glfwGetFramebufferSize(ptr, ptr, ptr)
+void glfwGetWindowSize(ptr, ptr, ptr)
+void glfwGetWindowPos(ptr, ptr, ptr)
+int glfwGetWindowAttrib(ptr, int)
+void glfwSetWindowTitle(ptr, ptr)
+int glfwGetKey(ptr, int)
+ptr glfwGetKeyName(int, int) web=web_glfwGetKeyName
+int glfwGetMouseButton(ptr, int)
+void glfwGetCursorPos(ptr, ptr, ptr)
+void glfwSetInputMode(ptr, int, int) web=web_glfwSetInputMode
+int glfwRawMouseMotionSupported()
+ptr glfwSetKeyCallback(ptr, cb:key)
+ptr glfwSetCharCallback(ptr, cb:char)
+ptr glfwSetScrollCallback(ptr, cb:scroll)
+ptr glfwSetMouseButtonCallback(ptr, cb:mouse)
+ptr glfwGetPrimaryMonitor()
+ptr glfwGetVideoMode(ptr)
+void glfwSetWindowMonitor(ptr, ptr, int, int, int, int, int) web=web_glfwSetWindowMonitor
+# ---- PulseAudio simple API (web: Web Audio, web/web_audio.c) ----
+ptr pa_simple_new(ptr, ptr, int, ptr, ptr, ptr, ptr, ptr, ptr) web=web_pa_simple_new
+int pa_simple_write(ptr, ptr, size, ptr) web=web_pa_simple_write
+void pa_simple_free(ptr) web=web_pa_simple_free
+# ---- pthreads (stream.asm's generator worker; web: no threads, web/web_threads.c) ----
+int pthread_create(ptr, ptr, code, ptr) native=rc_native_pthread_create web=web_pthread_create
+int pthread_join(u64, ptr) web=web_pthread_join
+int pthread_mutex_lock(ptr) web=web_pthread_mutex_lock
+int pthread_mutex_unlock(ptr) web=web_pthread_mutex_unlock
+int pthread_cond_wait(ptr, ptr) web=web_pthread_cond_wait
+int pthread_cond_signal(ptr) web=web_pthread_cond_signal
+int pthread_cond_broadcast(ptr) web=web_pthread_cond_broadcast
+# ---- libc ----
+int usleep(unsigned) web=web_usleep
