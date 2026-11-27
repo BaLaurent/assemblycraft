@@ -70,16 +70,16 @@ void glfwGetWindowSize(ptr, ptr, ptr)
 void glfwGetWindowPos(ptr, ptr, ptr)
 int glfwGetWindowAttrib(ptr, int)
 void glfwSetWindowTitle(ptr, ptr)
-int glfwGetKey(ptr, int)
+int glfwGetKey(ptr, int) web=web_glfwGetKey
 ptr glfwGetKeyName(int, int) web=web_glfwGetKeyName
-int glfwGetMouseButton(ptr, int)
+int glfwGetMouseButton(ptr, int) web=web_glfwGetMouseButton
 void glfwGetCursorPos(ptr, ptr, ptr)
 void glfwSetInputMode(ptr, int, int) web=web_glfwSetInputMode
 int glfwRawMouseMotionSupported()
-ptr glfwSetKeyCallback(ptr, cb:key)
+ptr glfwSetKeyCallback(ptr, cb:key) web=web_glfwSetKeyCallback
 ptr glfwSetCharCallback(ptr, cb:char)
 ptr glfwSetScrollCallback(ptr, cb:scroll)
-ptr glfwSetMouseButtonCallback(ptr, cb:mouse)
+ptr glfwSetMouseButtonCallback(ptr, cb:mouse) web=web_glfwSetMouseButtonCallback
 ptr glfwGetPrimaryMonitor()
 ptr glfwGetVideoMode(ptr)
 void glfwSetWindowMonitor(ptr, ptr, int, int, int, int, int) web=web_glfwSetWindowMonitor

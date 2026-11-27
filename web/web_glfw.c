@@ -1,14 +1,95 @@
 /* web_glfw.c - the GLFW functions that Emscripten's -sUSE_GLFW=3 does not implement, or implements badly for
  * this game (glfwGetKeyName and glfwSetWindowMonitor abort; glfwSwapInterval re-times the main loop, which the
- * game does not run). web/externs.def routes these four to the web_ names below. */
+ * game does not run; GLFW_STICKY_KEYS and GLFW_STICKY_MOUSE_BUTTONS are not implemented, so a key pressed and
+ * released between two polls was never seen). web/externs.def routes these functions to the web_ names below. */
 #include <emscripten.h>
 #include <stdint.h>
+#include <string.h>
 
 /* GLFW_CURSOR (mode) and GLFW_CURSOR_DISABLED (value); the window is an opaque handle here. */
 #define WEB_GLFW_CURSOR 0x33001
 #define WEB_GLFW_CURSOR_DISABLED 0x34003
+#define WEB_GLFW_STICKY_KEYS 0x33002
+#define WEB_GLFW_STICKY_MOUSE_BUTTONS 0x33003
+#define WEB_GLFW_KEY_LAST 348
+#define WEB_GLFW_BUTTONS 8
 
 void glfwSetInputMode(void *window, int mode, int value);
+int glfwGetKey(void *window, int key);
+int glfwGetMouseButton(void *window, int button);
+void *glfwSetKeyCallback(void *window, void (*cb)(void *, int, int, int, int));
+void *glfwSetMouseButtonCallback(void *window, void (*cb)(void *, int, int, int));
+
+/* Sticky input as GLFW does it (_GLFW_STICK): with the mode on, a key or button released before anyone asked
+ * still reads as pressed once. The latch is set by the release event and cleared by the next press or read. */
+static int sticky_keys, sticky_buttons;
+static unsigned char key_stuck[WEB_GLFW_KEY_LAST + 1];
+static unsigned char button_stuck[WEB_GLFW_BUTTONS];
+static void (*guest_key)(void *, int, int, int, int);       /* the game's callbacks (rc trampolines), or NULL */
+static void (*guest_mouse)(void *, int, int, int);
+
+static void on_key(void *w, int key, int scancode, int action, int mods)
+{
+    if (key >= 0 && key <= WEB_GLFW_KEY_LAST) {
+        if (action == 0)
+            key_stuck[key] = (unsigned char)sticky_keys;
+        else if (action == 1)
+            key_stuck[key] = 0;
+    }
+    if (guest_key)
+        guest_key(w, key, scancode, action, mods);
+}
+
+static void on_mouse(void *w, int button, int action, int mods)
+{
+    if (button >= 0 && button < WEB_GLFW_BUTTONS) {
+        if (action == 0)
+            button_stuck[button] = (unsigned char)sticky_buttons;
+        else if (action == 1)
+            button_stuck[button] = 0;
+    }
+    if (guest_mouse)
+        guest_mouse(w, button, action, mods);
+}
+
+/* The latching callbacks stay registered whatever the game sets, so a game without a callback still gets them. */
+void *web_glfwSetKeyCallback(void *w, void *cb)
+{
+    void *prev = (void *)guest_key;
+    guest_key = (void (*)(void *, int, int, int, int))cb;
+    glfwSetKeyCallback(w, on_key);
+    return prev;
+}
+
+void *web_glfwSetMouseButtonCallback(void *w, void *cb)
+{
+    void *prev = (void *)guest_mouse;
+    guest_mouse = (void (*)(void *, int, int, int))cb;
+    glfwSetMouseButtonCallback(w, on_mouse);
+    return prev;
+}
+
+int web_glfwGetKey(void *w, int key)
+{
+    if (glfwGetKey(w, key) == 1)
+        return 1;
+    if (key >= 0 && key <= WEB_GLFW_KEY_LAST && key_stuck[key]) {
+        key_stuck[key] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+int web_glfwGetMouseButton(void *w, int button)
+{
+    if (glfwGetMouseButton(w, button) == 1)
+        return 1;
+    if (button >= 0 && button < WEB_GLFW_BUTTONS && button_stuck[button]) {
+        button_stuck[button] = 0;
+        return 1;
+    }
+    return 0;
+}
 
 /* Keys are GLFW key codes: printable ones equal their ASCII code (letters upper case), keypad keys are 320.. */
 void *web_glfwGetKeyName(int key, int scancode)
@@ -73,6 +154,18 @@ EM_JS(void, web_cursor_disabled, (int disabled), { Module.acCursorDisabled = dis
 
 void web_glfwSetInputMode(void *w, int mode, int value)
 {
+    if (mode == WEB_GLFW_STICKY_KEYS) {
+        sticky_keys = value != 0;
+        if (!sticky_keys)
+            memset(key_stuck, 0, sizeof key_stuck);
+        return;
+    }
+    if (mode == WEB_GLFW_STICKY_MOUSE_BUTTONS) {
+        sticky_buttons = value != 0;
+        if (!sticky_buttons)
+            memset(button_stuck, 0, sizeof button_stuck);
+        return;
+    }
     if (mode == WEB_GLFW_CURSOR)
         web_cursor_disabled(value == WEB_GLFW_CURSOR_DISABLED);
     glfwSetInputMode(w, mode, value);
