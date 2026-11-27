@@ -208,24 +208,34 @@ request_worker:
     pop     rbx
     ret
 
-; gen_worker(void*) -> 0: the generator thread. Takes the lowest-index requested buffer, runs gen_column
-; on it without the lock, marks it done and wakes whoever waits on gen_cond (stream_begin).
+; gen_worker(void*) -> 0: the generator thread. Takes the requested buffers in turn, starting after the one it took
+; last (a buffer requested again and again cannot keep the others waiting), runs gen_column on it without the lock,
+; marks it done and wakes whoever waits on gen_cond (stream_begin).
 gen_worker:
     push    rbx
     push    r12
     push    r13
+    xor     r13d, r13d                  ; index the next scan starts at
 .loop:
     lea     rdi, [gen_mutex]
     call    pthread_mutex_lock
 .scan:
     cmp     dword [gen_quit], 0
     jne     .quit
-    lea     r12, [gen_bufs]
-    mov     ebx, GEN_SLOTS
+    mov     ebx, GEN_SLOTS              ; buffers left to look at
+    mov     eax, r13d                   ; index of the buffer under test
 .find:
+    mov     ecx, eax
+    imul    rcx, rcx, GENBUF_size
+    lea     r12, [gen_bufs]
+    add     r12, rcx
+    inc     eax                         ; eax: the index after it (wraps)
+    cmp     eax, GEN_SLOTS
+    jb      .in_range
+    xor     eax, eax
+.in_range:
     cmp     dword [r12 + GENBUF.state], GB_REQ
     je      .got
-    add     r12, GENBUF_size
     dec     ebx
     jnz     .find
     lea     rdi, [gen_cond]
@@ -233,6 +243,7 @@ gen_worker:
     call    pthread_cond_wait
     jmp     .scan
 .got:
+    mov     r13d, eax                   ; the next scan starts after this buffer
     mov     dword [r12 + GENBUF.state], GB_BUSY
     lea     rdi, [gen_mutex]
     call    pthread_mutex_unlock
