@@ -50,6 +50,7 @@ Python 3, standard library only. The Makefile calls it through `PYTHON ?= /usr/b
 - `build/assemblycraft`, linked with `-Wl,--emit-relocs`, an addition to the existing link line that does not change the code. Its relocation records name every place where a code address is stored in data: function pointer tables, callbacks, jump tables.
 - `objdump -d -M intel --no-show-raw-insn` output and `nm`/`readelf` symbols.
 - Only the game's own text is translated: the address range of the symbols defined by `build/*.o`. The crt and libc start code are left out.
+- **Decoding is bounded and checked, not a blind linear sweep.** objdump restarts decoding at every symbol, so data placed in `.text` under its own label cannot shift the alignment of the code after it. Only code reachable from the entries is translated: `main`, callback and thread entry points, and relocation-referenced code addresses, closed over direct calls, jumps and fall-through. Unreachable bytes, such as data tables in `.text` or padding, are skipped. The build fails when reachable code decodes to `(bad)`, an unsupported instruction or a data directive, or when a branch target is not an instruction boundary. The error lists each offending address.
 
 **Output** (`build/rc/gen/`):
 - One `.c` file per assembly module, so compiles run in parallel and an error points at one module.
@@ -72,8 +73,9 @@ Python 3, standard library only. The Makefile calls it through `PYTHON ?= /usr/b
 **Memory: identity mapping.**
 - Guest addresses are host addresses. A guest pointer becomes a C pointer with a cast and nothing else.
 - Native: at startup the runtime `mmap`s the image range (from the lowest section address to the BSS end) at its link addresses with `MAP_FIXED_NOREPLACE`, plus an 8 MiB guest stack directly above it. It copies `.data` and `.rodata` in. The native recompiled executable is PIE, so it never overlaps.
-- Web: Emscripten gets `-sGLOBAL_BASE=536870912` (512 MiB), so all of its data, stack and heap live above 512 MiB. The guest image and its 8 MiB stack use the addresses below. `INITIAL_MEMORY` covers the guest plus 128 MiB, with `ALLOW_MEMORY_GROWTH=1`.
-- The image end plus the stack must stay below 512 MiB. The recompiler checks this and fails the build if it does not.
+- Web: the recompiler computes `GUEST_END` = BSS end + the 8 MiB guest stack, rounded up to 16 MiB, and writes `build/rc/gen/web_flags.mk` with `-sGLOBAL_BASE=<GUEST_END>`. All of Emscripten's data, its stack and its heap therefore live above the guest, and the guest image and stack use the addresses below. `INITIAL_MEMORY` = `GUEST_END` + 128 MiB, rounded to a 64 KiB page, with `ALLOW_MEMORY_GROWTH=1`. The value is never hard-coded: the BSS grows with features, and `make web` reads it from that file.
+- `-sSTACK_SIZE=16MB`. A jump into another region becomes a C call, so the C stack runs deeper than the native call depth. The generated functions also have large frames, which ASYNCIFY saves. This stack sits above `GLOBAL_BASE` with the rest of Emscripten's memory. At startup the runtime asserts that `&__stack_low`, `&__heap_base` and `&__global_base` are all ≥ `GUEST_END`, and aborts with the addresses if not.
+- `GUEST_END` must stay at or below 3 GiB, leaving room for Emscripten under the 4 GiB wasm32 limit. The recompiler fails the build otherwise.
 - Memory accesses are unaligned-safe `memcpy`-style loads and stores of the operand width. On wasm they compile to plain loads and stores.
 
 **Calls and returns.**
@@ -124,7 +126,7 @@ Mirrors `win/`: `web/` holds the bridge description, the native and web back-end
 **Threads.**
 - On the web, the `pthread_create` bridge returns `EAGAIN`, and `stream.asm` takes its existing inline path. No SharedArrayBuffer is used, so no COOP/COEP headers are needed on o2switch.
 - The mutex and cond bridges are no-ops that return 0. With one thread there is never contention. `pthread_cond_wait` is only reached with a worker, and there is none, so its bridge aborts if it is ever called.
-- The native back-end uses real pthreads. The trampoline gives each thread its own context and its own 8 MiB guest stack, `mmap`ped anywhere. Only the wasm build has the 512 MiB ceiling, and it has no second thread.
+- The native back-end uses real pthreads. The trampoline gives each thread its own context and its own 8 MiB guest stack, `mmap`ped anywhere. The `GUEST_END` layout applies only to the wasm build, which has no second thread.
 
 **Audio.**
 - `pa_simple_new` creates an `AudioContext` and returns a handle. Its sample format matches what `audio.asm` asks for: s16le stereo at its rate.
