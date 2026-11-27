@@ -4,6 +4,7 @@
 ;                         ld -static -o build/acrelay build/acrelay.o
 ;
 ;   acrelay [--port N]          serve UDP 0.0.0.0:N (default RV_PORT 27600); one log line per event on stdout
+;   acrelay ... --gateway IP    rooms hosted from IP (the acgate browser gateway) may number ACR_MAX_PER_GATEWAY, not ACR_MAX_PER_IP
 ;   acrelay --selftest          in-process tests with an injected clock and captured output (no sockets);
 ;                               prints "ok NAME" / "FAIL NAME (check N)" per test, exits 1 when any failed
 ;   acrelay --probe IP[:PORT]   sends RV_HOST, waits 2 s for the RV_ROOM; prints
@@ -46,6 +47,7 @@ global _start
 %define ACR_TTL          30             ; seconds: a room without RV_HOST, a guest without any packet
 %define ACR_BUDGET       2097152        ; relayed bytes per room per second
 %define ACR_MAX_PER_IP   4              ; rooms one source IP may own
+%define ACR_MAX_PER_GATEWAY 64          ; rooms the --gateway IP may own: acgate hosts one per browser client (AG_MAX_CLIENTS)
 %define ACR_ACTIVE       5              ; seconds: a guest that joined or relayed this recently is never replaced
 %define ACR_BUF          2048           ; datagram buffers
 %define ACR_HDR          4              ; RV_MAGIC u16, version u8, kind u8
@@ -114,9 +116,10 @@ endstruc                                ; 160
 section .rodata
 s_alphabet:     db "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"        ; 32 characters: a random byte & 31 picks one
 s_opt_port:     db "--port", 0
+s_opt_gateway:  db "--gateway", 0
 s_opt_selftest: db "--selftest", 0
 s_opt_probe:    db "--probe", 0
-s_usage:        db "usage: acrelay [--port N] | --selftest | --probe IP[:PORT]", 10, 0
+s_usage:        db "usage: acrelay [--port N] [--gateway IP] | --selftest | --probe IP[:PORT]", 10, 0
 s_listening:    db "acrelay: listening on UDP port ", 0
 s_err_socket:   db "acrelay: socket() failed", 10, 0
 s_err_opt:      db "acrelay: setsockopt(SO_RCVTIMEO) failed", 10, 0
@@ -143,6 +146,7 @@ s_t_join:       db "join", 0
 s_t_budget:     db "relay_budget", 0
 s_t_room_per_endpoint: db "room_per_endpoint", 0
 s_t_room_per_ip: db "room_per_ip", 0
+s_t_room_per_ip_gateway: db "room_per_ip_gateway", 0
 s_t_guest_no_evict: db "guest_no_evict", 0
 s_t_lan_filter: db "lan_filter", 0
 ; scripted random bytes for the self-test: byte & 31 indexes s_alphabet
@@ -193,6 +197,7 @@ st_table:       dq s_t_rooms, st_rooms
                 dq s_t_budget, st_relay_budget
                 dq s_t_room_per_endpoint, st_room_per_endpoint
                 dq s_t_room_per_ip, st_room_per_ip
+                dq s_t_room_per_ip_gateway, st_room_per_ip_gateway
                 dq s_t_guest_no_evict, st_guest_no_evict
                 dq s_t_lan_filter, st_lan_filter
                 dq 0, 0
@@ -218,6 +223,7 @@ sock_fd:        resd 1
 acr_now:        resd 1                          ; seconds, set by get_now once per step
 sweep_last:     resd 1                          ; the second of the last expiry sweep
 pfd:            resd 2                          ; struct pollfd for the probe
+gateway_ip:     resd 1                          ; --gateway: IPv4 in network byte order, 0 = none
 alignb 8
 clock_val:      resq 1                          ; self-test clock, seconds
 clock_fake:     resb 1                          ; 1: get_now reads clock_val instead of the system clock
@@ -282,6 +288,22 @@ _start:
     mov     r13d, eax
     jmp     .arg
 .not_port:
+    mov     rdi, [r12 + rbp*8 - 8]
+    lea     rsi, [s_opt_gateway]
+    call    str_eq
+    test    eax, eax
+    jz      .not_gateway
+    cmp     rbp, rbx
+    jae     usage                       ; --gateway without a value
+    mov     rdi, [r12 + rbp*8]
+    inc     ebp
+    mov     esi, 1                      ; parse_addr keeps rbx, rbp, r12-r15
+    call    parse_addr
+    cmp     rax, -1
+    je      usage
+    mov     [gateway_ip], eax
+    jmp     .arg
+.not_gateway:
     mov     rdi, [r12 + rbp*8 - 8]
     lea     rsi, [s_opt_probe]
     call    str_eq
@@ -530,7 +552,12 @@ on_host:
     add     r15, ACR_ROOM_size
     dec     ecx
     jnz     .count
-    cmp     edx, ACR_MAX_PER_IP
+    mov     eax, ACR_MAX_PER_IP
+    cmp     r12d, [gateway_ip]          ; the source IP is the browser gateway's
+    jne     .cap
+    mov     eax, ACR_MAX_PER_GATEWAY
+.cap:
+    cmp     edx, eax
     jae     .ret                        ; as many as it may: no room, no answer
     lea     r15, [rooms]                ; the first free slot
     mov     ecx, ACR_MAX_ROOMS
@@ -1555,6 +1582,7 @@ st_reset:
     mov     dword [cap_count], 0
     mov     dword [log_len], 0
     mov     byte [log_buf], 0
+    mov     dword [gateway_ip], 0
     ret
 
 ; st_ep(edi n) -> rax key of test endpoint n: ip 10.0.(n >> 8).(n & 255), port 27615. Clobbers ecx, edx.
@@ -3105,6 +3133,54 @@ st_room_per_ip:
     call    st_host_k
     cmp     eax, 1
     CHK     e, 11
+    xor     eax, eax
+.out:
+    pop     rbx
+    ret
+
+; --- room_per_ip_gateway: the --gateway IP may own ACR_MAX_PER_GATEWAY rooms, every other IP still ACR_MAX_PER_IP ---
+st_room_per_ip_gateway:
+    push    rbx
+    mov     edi, 1                      ; 10.0.0.1 is the gateway
+    call    st_ep
+    mov     [gateway_ip], eax
+    xor     ebx, ebx
+.fill:
+    mov     edi, 1
+    mov     esi, ebx
+    lea     edx, [rbx + 1]
+    call    st_host_k
+    cmp     eax, 1
+    CHK     e, 1
+    inc     ebx
+    cmp     ebx, ACR_MAX_PER_GATEWAY
+    jb      .fill
+    call    st_count_rooms
+    cmp     eax, ACR_MAX_PER_GATEWAY
+    CHK     e, 2
+    mov     edi, 1                      ; one more than it may: nothing
+    mov     esi, ACR_MAX_PER_GATEWAY
+    mov     edx, 999
+    call    st_host_k
+    test    eax, eax
+    CHK     z, 3
+    xor     ebx, ebx                    ; another IP keeps the cap of 4
+.other:
+    mov     edi, 2
+    mov     esi, ebx
+    lea     edx, [rbx + 1]
+    call    st_host_k
+    cmp     eax, 1
+    CHK     e, 4
+    inc     ebx
+    cmp     ebx, ACR_MAX_PER_IP
+    jb      .other
+    mov     edi, 2
+    mov     esi, ACR_MAX_PER_IP
+    mov     edx, 9
+    call    st_host_k
+    test    eax, eax
+    CHK     z, 5
     xor     eax, eax
 .out:
     pop     rbx

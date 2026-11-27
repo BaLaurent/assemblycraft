@@ -3,7 +3,7 @@ Description=AssemblyCraft rendezvous and relay
 After=network-online.target
 Wants=network-online.target
 [Service]
-ExecStart=/usr/local/bin/acrelay --port 27600
+ExecStart=/usr/local/bin/acrelay --port 27600 --gateway 93.127.163.226
 DynamicUser=yes
 Restart=always
 RestartSec=2
