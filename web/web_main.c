@@ -30,8 +30,41 @@ EM_JS(void, web_page_exited, (int code), {
     Module.acFsSyncNow();
     window.acGameExited(code);
 });
+/* One animation frame, or one 16 ms worker tick while the tab is hidden, so a hosting tab keeps serving its
+ * guests. A hidden tab gets no animation frames and throttled timers; a Worker's setInterval is not throttled.
+ * A frame request pending when the tab hides never fires, so visibilitychange also ends the wait. */
 EM_ASYNC_JS(void, web_wait_frame, (void), {
-    await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    if (!Module.acTick) {
+        Module.acTick = { waiters: [], worker: null };
+        try {
+            const src = 'setInterval(function () { postMessage(0); }, 16);';
+            const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+            w.onmessage = function () {
+                const ws = Module.acTick.waiters;
+                Module.acTick.waiters = [];
+                for (const r of ws) r();
+            };
+            Module.acTick.worker = w;
+        } catch (e) {
+            console.warn('web: no tick worker (' + e + '); a hidden tab runs on throttled timers');
+        }
+    }
+    await new Promise((resolve) => {
+        if (document.hidden) {
+            if (Module.acTick.worker) Module.acTick.waiters.push(resolve);
+            else setTimeout(resolve, 16);
+            return;
+        }
+        let done = false;
+        const fin = () => {
+            if (done) return;
+            done = true;
+            document.removeEventListener('visibilitychange', fin);
+            resolve();
+        };
+        requestAnimationFrame(fin);
+        document.addEventListener('visibilitychange', fin);
+    });
 });
 
 /* ---- back-end hooks of rc.h ------------------------------------------------------------------------ */
