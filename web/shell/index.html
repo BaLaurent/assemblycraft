@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AssemblyCraft</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+               font: 18px/1.4 system-ui, sans-serif; }
+  canvas#canvas { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; outline: none; }
+  #status, #start, #msg { position: fixed; z-index: 2; text-align: center; }
+  #status { left: 0; right: 0; top: 50%; transform: translateY(-50%); }
+  #start { inset: 0; display: flex; align-items: center; justify-content: center; cursor: pointer;
+           background: rgba(0, 0, 0, 0.55); font-size: 28px; }
+  #msg { left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80vw; padding: 1em 1.5em;
+         background: #400; border: 1px solid #f66; border-radius: 6px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+<div id="status">Chargement…</div>
+<div id="start" hidden>Cliquer pour jouer</div>
+<div id="msg" hidden></div>
+<script>
+  var canvas = document.getElementById('canvas');
+  var statusBox = document.getElementById('status');
+  var startBox = document.getElementById('start');
+  var msgBox = document.getElementById('msg');
+  window.acBlocked = false;     // the browser cannot run the game: the first message stays
+  var fatalShown = false;
+
+  function showMsg(text) {
+    statusBox.hidden = true;
+    startBox.hidden = true;
+    msgBox.textContent = text;
+    msgBox.hidden = false;
+  }
+
+  window.acFatal = function (msg) {
+    if (window.acBlocked || fatalShown) return;
+    fatalShown = true;
+    showMsg('Erreur : ' + msg);
+  };
+
+  window.acGameExited = function (code) {
+    if (window.acBlocked || fatalShown) return;
+    showMsg(`AssemblyCraft s'est arrêté (code ${code}). Rechargez la page pour rejouer.`);
+  };
+
+  if (!window.WebAssembly) {
+    window.acBlocked = true;
+    showMsg("WebAssembly n'est pas disponible dans ce navigateur.");
+  } else {
+    var probe = document.createElement('canvas');
+    var gl2 = probe.getContext('webgl2');
+    if (!gl2) {
+      window.acBlocked = true;
+      showMsg('Ce navigateur ne prend pas en charge WebGL 2.');
+    } else {
+      var lose = gl2.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+    }
+  }
+
+  var Module = {
+    canvas: canvas,
+    print: function (text) { console.log(text); },
+    printErr: function (text) { console.error(text); },
+    onAbort: function (what) { window.acFatal(String(what)); },
+    // In a browser that cannot run the game, pre.js never releases a run dependency: nothing starts.
+    onRuntimeInitialized: function () {
+      statusBox.hidden = true;
+      if (!window.acBlocked && msgBox.hidden && !started) startBox.hidden = false;
+    }
+  };
+
+  // The first gesture of the player dismisses the overlay and unlocks audio. It is caught on the window, in the
+  // capture phase, whatever its target: once the game disabled the cursor, the pointer is locked to the canvas
+  // and pointer events never reach #start.
+  var started = false;
+  function onGesture() {
+    var a = Module.acAudio;
+    if (a && a.ctx && a.ctx.state === 'suspended') a.ctx.resume();    // the game may create it after the click
+    if (started) return;
+    started = true;
+    startBox.hidden = true;
+    canvas.focus();
+  }
+  window.addEventListener('pointerdown', onGesture, true);
+  window.addEventListener('keydown', onGesture, true);
+
+  // The browser swallows Esc to release the pointer lock: tell the game, so it opens its pause menu as natively.
+  document.addEventListener('pointerlockchange', function () {
+    if (!document.pointerLockElement && Module.acCursorDisabled && Module._web_inject_escape)
+      Module._web_inject_escape();
+  });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>
