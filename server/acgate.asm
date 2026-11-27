@@ -15,6 +15,8 @@
 ;                                 client N open port P
 ;                                 client N close REASON
 ;                                 client N refused: no free port
+;                               When stdout is a socket (journald's stream under systemd) a line is sent without waiting
+;                               and dropped if the socket has no room: a stalled journald cannot stall the gateway.
 ;   acgate --selftest           in-process tests with an injected clock and captured output (no sockets); prints
 ;                               "ok NAME" / "FAIL NAME (check N)" per test and a summary, exits 1 when any failed
 ;
@@ -47,6 +49,11 @@
 ;              most once); anything else is answered "HTTP/1.1 400 Bad Request" and closed. Otherwise the answer is
 ;              101 with Sec-WebSocket-Accept = base64(sha1(key + GUID)), then the UDP port is bound; when none of
 ;              LO-HI is free the client gets close status 1013.
+;   Address    A client address may hold AG_MAX_PER_ADDR open connections; a request for one more is answered
+;              "HTTP/1.1 429 Too Many Requests" and closed ("client N close too many from one address"). The address is
+;              the TCP peer's, except behind the reverse proxy (peer 127.0.0.1): there it is the last entry of the
+;              X-Forwarded-For header the proxy added - an IPv4 address, or for any other text (IPv6) a hash of it.
+;              That header may come once, else the request is a 400; a request without it keeps the peer's address.
 ;   Frames     Client frames are masked (else close 1002), carry no RSV bit (1002) and are binary and unfragmented
 ;              (text, continuation and anything not FIN: 1003) or control frames (ping is answered with a pong of
 ;              the same payload, pong is ignored, close is echoed and ends the connection); a payload over
@@ -66,6 +73,8 @@ global _start
 
 ; ---- limits and wire sizes -------------------------------------------------------------------------------
 %define AG_MAX_CLIENTS   64             ; connections; also capped by the number of ports
+%define AG_MAX_PER_ADDR  8              ; open connections one client address may hold
+%define AG_PROXY_IP      0x0100007F     ; 127.0.0.1 as a sockaddr_in holds it: the reverse proxy, the one peer to believe
 %define AG_RX_SIZE       8192           ; per client: what has come in and is not a whole frame yet
 %define AG_TX_SIZE       65536          ; per client: what waits to be sent to the browser
 %define AG_HTTP_MAX      4096           ; the upgrade request, up to and including the blank line
@@ -120,6 +129,7 @@ global _start
 %define AG_POLLHUP           0x10
 %define AG_POLLNVAL          0x20
 %define AG_EAGAIN            11
+%define AG_ENOTSOCK          88
 
 ; An endpoint is held as a "key": a u64 with the ip in the low dword and the port in bits 32..47, both in network
 ; byte order, bits 48..63 zero. That is exactly the NADDR of a message and the sockaddr_in port/addr fields, so a
@@ -146,6 +156,8 @@ struc AG_CLIENT
     .in_sec:     resd 1                 ; the same for UDP -> browser
     .in_bytes:   resd 1
     .allow_n:    resd 1                 ; endpoints on the allow-list
+    .addr:       resd 1                 ; the client's address as in a sockaddr_in: its TCP peer's (set by accept_loop), or,
+                                        ; when that is the reverse proxy 127.0.0.1, the X-Forwarded-For address
     alignb 8
     .allow_tick: resq 1                 ; counts the uses of entries: the clock of the least recently used choice
     .allow:      resq AG_ALLOW_N
@@ -190,6 +202,7 @@ s_c_by_client:  db "close by client", 0
 s_c_protocol:   db "close protocol error", 0
 s_c_unsupported: db "close unsupported frame", 0
 s_c_too_big:    db "close message too big", 0
+s_c_too_many:   db "close too many from one address", 0
 ; the handshake
 s_http_get:     db "GET /acgate"
 s_http_get_len  equ $ - s_http_get
@@ -201,6 +214,8 @@ s_h_key:        db "sec-websocket-key"
 s_h_key_len     equ $ - s_h_key
 s_h_version:    db "sec-websocket-version"
 s_h_version_len equ $ - s_h_version
+s_h_xff:        db "x-forwarded-for"
+s_h_xff_len     equ $ - s_h_xff
 s_v_websocket:  db "websocket"
 s_v_websocket_len equ $ - s_v_websocket
 s_v_13:         db "13"
@@ -214,6 +229,10 @@ s_resp_400:     db "HTTP/1.1 400 Bad Request", 13, 10
                 db "Connection: close", 13, 10
                 db "Content-Length: 0", 13, 10, 13, 10
 s_resp_400_len  equ $ - s_resp_400
+s_resp_429:     db "HTTP/1.1 429 Too Many Requests", 13, 10
+                db "Connection: close", 13, 10
+                db "Content-Length: 0", 13, 10, 13, 10
+s_resp_429_len  equ $ - s_resp_429
 
 section .bss
 alignb 16
@@ -583,16 +602,18 @@ dispatch:
     pop     rbx
     ret
 
-; accept_loop: takes the connections that are waiting (at most AG_ACCEPT_BURST) into free slots. With no slot free
-; the connection is closed again at once: "client N refused: no free port".
+; accept_loop: takes the connections that are waiting (at most AG_ACCEPT_BURST) into free slots, each with the address
+; of its peer. With no slot free the connection is closed again at once: "client N refused: no free port".
 accept_loop:
     push    rbx
     push    r12
+    sub     rsp, 32                     ; [rsp] the peer's sockaddr_in, [rsp + 16] its length
     mov     r12d, AG_ACCEPT_BURST
 .next:
+    mov     dword [rsp + 16], 16
     mov     edi, [listen_fd]
-    xor     esi, esi
-    xor     edx, edx
+    mov     rsi, rsp
+    lea     rdx, [rsp + 16]
     mov     r10d, AG_SOCK_NONBLOCK | AG_SOCK_CLOEXEC
     mov     eax, AG_SYS_ACCEPT4
     syscall
@@ -604,6 +625,8 @@ accept_loop:
     test    rax, rax
     jz      .refuse
     mov     [rax + AG_CLIENT.tcp], ebx
+    mov     ecx, [rsp + 4]              ; the peer's sin_addr
+    mov     [rax + AG_CLIENT.addr], ecx
     sub     rsp, 16                     ; TCP_NODELAY: a small message must not wait for the ack of the one before
     mov     dword [rsp], 1
     mov     edi, ebx
@@ -627,6 +650,7 @@ accept_loop:
     dec     r12d
     jnz     .next
 .done:
+    add     rsp, 32
     pop     r12
     pop     rbx
     ret
@@ -721,6 +745,26 @@ client_alloc:
     mov     rax, rdx
     ret
 
+; addr_count(edi addr, rsi self) -> eax the open clients, other than self, whose address is addr: the connections that
+; address holds already. (A client still in its handshake has not named its address yet, and does not count.)
+addr_count:
+    xor     eax, eax
+    lea     rdx, [clients]
+    mov     ecx, [max_clients]
+.l:
+    cmp     rdx, rsi
+    je      .next
+    cmp     dword [rdx + AG_CLIENT.state], AGS_OPEN
+    jne     .next
+    cmp     [rdx + AG_CLIENT.addr], edi
+    jne     .next
+    inc     eax
+.next:
+    add     rdx, AG_CLIENT_size
+    dec     ecx
+    jnz     .l
+    ret
+
 ; client_recv(rdi client): the WebSocket socket is readable, or has failed. One read into the receive buffer (the
 ; room is what is left of AG_HTTP_MAX while the request is awaited, of AG_RX_SIZE afterwards; client_process keeps
 ; it above 0), then the protocol runs over what is there. End of file and errors close the client.
@@ -771,8 +815,9 @@ client_recv:
     ret
 
 ; client_process(rdi client): runs the receive buffer through the protocol - the upgrade request while the client is
-; in AGS_HS (what follows the request in the buffer is the start of the frames), then WebSocket frames. May close
-; the client; its state tells. On return the buffer holds only an unfinished request or frame.
+; in AGS_HS (what follows the request in the buffer is the start of the frames), then WebSocket frames. A request from
+; an address that holds AG_MAX_PER_ADDR open connections already is answered 429. May close the client; its state
+; tells. On return the buffer holds only an unfinished request or frame.
 client_process:
     push    rbx
     push    r12
@@ -798,10 +843,23 @@ client_process:
     mov     r12d, eax                   ; length of the head
     lea     rdi, [rbx + AG_CLIENT.rx]
     mov     esi, eax
+    lea     rdx, [rsp + 136]            ; http_parse leaves the X-Forwarded-For key here (the 101 answer ends at 129)
     call    http_parse
     test    rax, rax
     jz      .bad
     mov     r13, rax                    ; the Sec-WebSocket-Key, inside the receive buffer
+    mov     eax, [rsp + 136]            ; the X-Forwarded-For key, 0 when there was none: a client behind the reverse
+    test    eax, eax                    ; proxy is the address the proxy saw, and no other peer gets to name its own
+    jz      .counted
+    cmp     dword [rbx + AG_CLIENT.addr], AG_PROXY_IP
+    jne     .counted
+    mov     [rbx + AG_CLIENT.addr], eax
+.counted:
+    mov     edi, [rbx + AG_CLIENT.addr]
+    mov     rsi, rbx
+    call    addr_count                  ; the connections that address holds already
+    cmp     eax, AG_MAX_PER_ADDR
+    jae     .too_many
     mov     rdi, rsp                    ; 101 response: the fixed part, the accept value, the blank line
     lea     rsi, [s_resp_101]
     mov     ecx, s_resp_101_len
@@ -849,6 +907,16 @@ client_process:
     mov     rdi, rbx
     xor     esi, esi
     lea     rdx, [s_c_bad_request]
+    call    client_close
+    jmp     .ret
+.too_many:                              ; the address holds all the connections it may: 429, closed
+    mov     rdi, rbx
+    lea     rsi, [s_resp_429]
+    mov     edx, s_resp_429_len
+    call    tx_append
+    mov     rdi, rbx
+    xor     esi, esi
+    lea     rdx, [s_c_too_many]
     call    client_close
     jmp     .ret
 .frames:
@@ -1727,11 +1795,12 @@ ci_eq:
     xor     eax, eax
     ret
 
-; http_parse(rdi head, esi len) -> rax the 24 bytes of the Sec-WebSocket-Key inside head, or 0 when the head is not
-; an upgrade to a WebSocket on /acgate. head is the len bytes up to and including the final CR LF CR LF; nothing
+; http_parse(rdi head, esi len, rdx fwd) -> rax the 24 bytes of the Sec-WebSocket-Key inside head, or 0 when the head is
+; not an upgrade to a WebSocket on /acgate. head is the len bytes up to and including the final CR LF CR LF; nothing
 ; is read outside them. Lines end in CR LF only; a header is "name:" blanks value blanks; the headers that matter
 ; (Upgrade: websocket, Sec-WebSocket-Version: 13, Sec-WebSocket-Key: 24 characters) must each be there exactly
-; once, all the others are skipped.
+; once, all the others are skipped, except X-Forwarded-For: at most once, and its last entry (what the reverse proxy
+; added) becomes the dword xff_key makes of it, stored at [fwd]; 0 there when the header is not.
 http_parse:
     push    rbx
     push    rbp
@@ -1739,12 +1808,14 @@ http_parse:
     push    r13
     push    r14
     push    r15
-    sub     rsp, 16                     ; [rsp] start of a header value, [rsp + 8] its end
+    sub     rsp, 32                     ; [rsp] start of a header value, [rsp + 8] its end, [rsp + 16] fwd
+    mov     [rsp + 16], rdx
+    mov     dword [rdx], 0              ; no X-Forwarded-For yet
     mov     r12, rdi                    ; cursor
     mov     esi, esi
     lea     r13, [rdi + rsi]            ; end of the head
     xor     ebx, ebx                    ; the key, once seen
-    xor     r14d, r14d                  ; headers seen: bit 0 Upgrade, bit 1 Version
+    xor     r14d, r14d                  ; headers seen: bit 0 Upgrade, bit 1 Version, bit 2 X-Forwarded-For
     mov     rdi, r12                    ; the request line: GET /acgate [?query] HTTP/1.1
     mov     rsi, r13
     lea     rdx, [s_http_get]
@@ -1871,6 +1942,13 @@ http_parse:
     call    ci_eq
     test    eax, eax
     jnz     .h_version
+    mov     rdi, r15
+    mov     rsi, rbp
+    lea     rdx, [s_h_xff]
+    mov     ecx, s_h_xff_len
+    call    ci_eq
+    test    eax, eax
+    jnz     .h_xff
     jmp     .line                       ; some other header
 .h_upgrade:
     test    r14d, 1
@@ -1907,8 +1985,43 @@ http_parse:
     cmp     rax, AG_KEY_LEN
     jne     .bad
     jmp     .line
+.h_xff:
+    test    r14d, 4
+    jnz     .bad                        ; twice
+    or      r14d, 4
+    mov     rdx, [rsp]                  ; the value is [rdx, rcx): its last entry starts after its last comma
+    mov     rcx, [rsp + 8]
+    mov     rax, rcx
+.last_comma:
+    cmp     rax, rdx
+    jbe     .entry                      ; no comma: the whole value is the entry
+    cmp     byte [rax - 1], ','
+    je      .entry
+    dec     rax
+    jmp     .last_comma
+.entry:                                 ; blanks in front of the entry are no part of it (those behind it are cut off)
+    cmp     rax, rcx
+    jae     .keyed
+    movzx   edx, byte [rax]
+    cmp     dl, ' '
+    je      .lead
+    cmp     dl, 9
+    jne     .keyed
+.lead:
+    inc     rax
+    jmp     .entry
+.keyed:
+    mov     rdi, rax
+    mov     rsi, rcx
+    sub     rsi, rax                    ; the entry's length
+    call    xff_key
+    mov     rdx, [rsp + 16]
+    mov     [rdx], eax
+    jmp     .line
 .check:
-    cmp     r14d, 3
+    mov     eax, r14d
+    and     eax, 3                      ; Upgrade and Version, both; X-Forwarded-For is optional
+    cmp     eax, 3
     jne     .bad
     test    rbx, rbx
     jz      .bad
@@ -1917,13 +2030,59 @@ http_parse:
 .bad:
     xor     eax, eax
 .out:
-    add     rsp, 16
+    add     rsp, 32
     pop     r15
     pop     r14
     pop     r13
     pop     r12
     pop     rbp
     pop     rbx
+    ret
+
+; xff_key(rdi entry, esi len) -> eax the key of one X-Forwarded-For entry: 0 for an empty one; the IPv4 address ("a.b.c.d",
+; an ":port" behind it is ignored) as a sockaddr_in holds it (the first octet in the lowest byte) when the entry is
+; one; else the FNV-1a hash of its bytes with bit 0 set, so any other text (an IPv6 address, a name) is an address of
+; its own and the key is never 0.
+xff_key:
+    test    esi, esi
+    jz      .none
+    push    rbx
+    push    r12
+    sub     rsp, 24                     ; the entry as a zero-terminated string for parse_addr
+    mov     rbx, rdi
+    mov     r12d, esi
+    cmp     esi, 21                     ; "255.255.255.255:65535": nothing longer is an IPv4 address
+    ja      .hash
+    mov     ecx, esi
+    mov     rsi, rdi
+    mov     rdi, rsp
+    rep movsb
+    mov     byte [rdi], 0
+    mov     rdi, rsp
+    mov     esi, 1                      ; (the port is not looked at: any default will do)
+    call    parse_addr
+    cmp     rax, -1
+    je      .hash
+    test    eax, eax
+    jnz     .out                        ; the address (0.0.0.0 is no client: it is hashed like any other odd text)
+.hash:
+    mov     eax, 0x811C9DC5             ; FNV-1a 32: the offset basis, then per byte an xor and a multiplication
+    mov     rdx, rbx
+    mov     ecx, r12d
+.fnv:
+    xor     al, [rdx]
+    imul    eax, eax, 0x01000193
+    inc     rdx
+    dec     ecx
+    jnz     .fnv
+    or      eax, 1
+.out:
+    add     rsp, 24
+    pop     r12
+    pop     rbx
+    ret
+.none:
+    xor     eax, eax
     ret
 
 ; ws_accept(rdi key, rsi out): the 28-character Sec-WebSocket-Accept for the 24-character key: base64(sha1(key +
@@ -2210,15 +2369,26 @@ get_now:
     mov     [now], eax
     ret
 
-; log_write(rdi buf, rsi len): the line to stdout, or appended to log_buf (NUL-terminated) while sink_on is set.
+; log_write(rdi buf, rsi len): the line to stdout, or appended to log_buf (NUL-terminated) while sink_on is set. Under
+; systemd stdout is a socket (journald's stream), and a journald that stalls must not stall the gateway: the line is
+; sent with MSG_DONTWAIT, and dropped when the socket has no room for it (or on any other error). Only a stdout that is
+; no socket at all (a terminal, a file, a pipe: ENOTSOCK) gets a plain write.
 log_write:
     cmp     byte [sink_on], 0
     jne     .sink
     mov     rdx, rsi
     mov     rsi, rdi
     mov     edi, 1
-    mov     eax, SYS_WRITE
+    mov     r10d, AG_MSG_DONTWAIT | AG_MSG_NOSIGNAL
+    xor     r8d, r8d
+    xor     r9d, r9d
+    mov     eax, AG_SYS_SENDTO
     syscall
+    cmp     rax, -AG_ENOTSOCK
+    jne     .ret
+    mov     eax, SYS_WRITE              ; (rdi, rsi and rdx are what the syscall left them)
+    syscall
+.ret:
     ret
 .sink:
     mov     eax, [log_len]
@@ -2472,6 +2642,9 @@ parse_addr:
 %define T_PUB3       AG_KEY(192, 0, 2, 44, 40000)
 %define T_PUB4       AG_KEY(203, 0, 113, 77, 27615)
 %define T_PRIV1      AG_KEY(192, 168, 0, 5, 27615)
+%define T_IP(a,b,c,d) ((a) | ((b) << 8) | ((c) << 16) | ((d) << 24))    ; an IPv4 address as a sockaddr_in holds it
+%define T_FNV_V6A    0x3AEFC9C7         ; the key of "2001:db8::1": its FNV-1a 32 hash, 0x3AEFC9C7, with bit 0 set
+%define T_FNV_V6B    0x3BEFCB5B         ; the key of "2001:db8::2": the hash 0x3BEFCB5A is even, bit 0 is set
 
 section .rodata
 s_ok:           db "ok ", 0
@@ -2497,6 +2670,9 @@ s_t_idle:       db "idle_timeout_closes", 0
 s_t_lru:        db "allow_lru_keeps_active", 0
 s_t_mincost:    db "rate_min_cost_small_msgs", 0
 s_t_portrr:     db "port_round_robin", 0
+s_t_addr_limit: db "addr_limit_per_forwarded", 0
+s_t_addr_xff:   db "addr_xff_trusted_from_loopback", 0
+s_t_addr_dup:   db "addr_duplicate_xff_400", 0
 align 8
 st_table:       dq s_t_sha1, st_sha1_abc
                 dq s_t_accept, st_ws_accept
@@ -2515,6 +2691,9 @@ st_table:       dq s_t_sha1, st_sha1_abc
                 dq s_t_lru, st_allow_lru_keeps_active
                 dq s_t_mincost, st_rate_min_cost_small_msgs
                 dq s_t_portrr, st_port_round_robin
+                dq s_t_addr_limit, st_addr_limit_per_forwarded
+                dq s_t_addr_xff, st_addr_xff_trusted_from_loopback
+                dq s_t_addr_dup, st_addr_duplicate_xff_400
                 dq 0, 0
 ; the masking key as bytes; the SHA-1 vectors (FIPS 180 and the lengths around the padding edges); RFC 6455 keys
 t_mask:         db 0x3D, 0x21, 0xFA, 0x37
@@ -2571,6 +2750,22 @@ t_req_mixed:                            ; letter case, blanks and tabs, a query:
     db T_CRLF
 t_req_mixed_len equ $ - t_req_mixed
 t_xpad:         db "X-Pad: "
+t_xff:          db "X-Forwarded-For: "
+t_xff_len       equ $ - t_xff
+t_xff_7:        db "203.0.113.7", 0                             ; values of that header, after t_xff
+t_xff_8:        db "203.0.113.8", 0
+t_xff_9:        db "203.0.113.9", 0
+t_xff_list:     db "1.2.3.4, 203.0.113.9", 0
+t_xff_blanks:   db " 1.2.3.4 ,", 9, "  203.0.113.9 ", 9, 0
+t_xff_port:     db "1.2.3.4, 203.0.113.9:4000", 0
+t_xff_v6:       db "2001:db8::1", 0
+t_xff_v6b:      db "2001:db8::2", 0
+t_req_xff2:                             ; X-Forwarded-For twice, in two letter cases
+    db "GET /acgate HTTP/1.1", T_CRLF, "Upgrade: websocket", T_CRLF, "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", T_CRLF
+    db "Sec-WebSocket-Version: 13", T_CRLF, "X-Forwarded-For: 203.0.113.9", T_CRLF
+    db "x-FORWARDED-for: 203.0.113.10", T_CRLF, T_CRLF
+t_req_xff2_len  equ $ - t_req_xff2
+t_log_many:     db "client 9 close too many from one address", 10, 0
 ; requests that have to be answered 400: each is one wrong thing
 t_bad1:                                 ; no Sec-WebSocket-Key
     db "GET /acgate HTTP/1.1", T_CRLF, "Upgrade: websocket", T_CRLF, "Sec-WebSocket-Version: 13", T_CRLF, T_CRLF
@@ -2998,10 +3193,16 @@ st_feed:
     pop     rbx
     ret
 
-; st_accept() -> rax a new client in AGS_HS, as accept_loop makes one.
+; st_accept() -> rax a new client in AGS_HS, as accept_loop makes one. Its address is that of its peer, the reverse proxy
+; on 127.0.0.1; a test that wants another peer stores it in AG_CLIENT.addr before the request comes.
 st_accept:
     inc     dword [serial]
-    jmp     client_alloc
+    call    client_alloc
+    test    rax, rax
+    jz      .ret
+    mov     dword [rax + AG_CLIENT.addr], AG_PROXY_IP
+.ret:
+    ret
 
 ; st_connect() -> rax a client that went through a good upgrade (AGS_OPEN, its 101 answer dropped from the transmit
 ; buffer), or 0.
@@ -4845,6 +5046,245 @@ st_port_round_robin:
     CHK     nz, 9
     cmp     dword [rax + AG_CLIENT.port], AG_DEFAULT_LO + 1
     CHK     e, 10
+    xor     eax, eax
+.out:
+    pop     rbx
+    ret
+
+; --- client addresses: AG_MAX_PER_ADDR open connections each, counted by the X-Forwarded-For address of the reverse
+; proxy's clients, not by the proxy's own ---
+
+; st_req_xff(rdi value zstr) -> eax length: a good upgrade request at tpkt2 with one more header, "X-Forwarded-For: value".
+st_req_xff:
+    push    rbx
+    mov     rbx, rdi
+    lea     rdi, [tpkt2]
+    lea     rsi, [t_req_ok]
+    mov     ecx, t_req_ok_len - 2       ; without the blank line
+    rep movsb
+    lea     rsi, [t_xff]
+    mov     ecx, t_xff_len
+    rep movsb
+    mov     rsi, rbx
+    call    copy_z
+    mov     dword [rax], 0x0A0D0A0D     ; the end of the header line, the blank line
+    add     rax, 4
+    lea     rdx, [tpkt2]
+    sub     rax, rdx
+    pop     rbx
+    ret
+
+; st_open_xff(rdi value zstr, esi peer) -> rax the client that was accepted from peer (an address as AG_CLIENT.addr holds
+; it) and sent a good upgrade request, in one read, with the header "X-Forwarded-For: value"; 0 when no slot was free.
+st_open_xff:
+    push    rbx
+    push    r12
+    push    r13
+    mov     r12, rdi
+    mov     r13d, esi
+    call    st_accept
+    test    rax, rax
+    jz      .out
+    mov     rbx, rax
+    mov     [rbx + AG_CLIENT.addr], r13d
+    mov     rdi, r12
+    call    st_req_xff
+    mov     rdi, rbx
+    lea     rsi, [tpkt2]
+    mov     edx, eax
+    call    st_feed
+    mov     rax, rbx
+.out:
+    pop     r13
+    pop     r12
+    pop     rbx
+    ret
+
+; st_xff_addr(rdi value zstr, esi peer) -> eax the address (AG_CLIENT.addr) of the client st_open_xff makes, 0 when it did
+; not get in (no slot, answered 400 or 429).
+st_xff_addr:
+    call    st_open_xff
+    test    rax, rax
+    jz      .none
+    cmp     dword [rax + AG_CLIENT.state], AGS_OPEN
+    jne     .none
+    mov     eax, [rax + AG_CLIENT.addr]
+    ret
+.none:
+    xor     eax, eax
+    ret
+
+; --- AG_MAX_PER_ADDR clients from one X-Forwarded-For address get in; the next is answered 429 and closed, and another
+; address, or the same one after a client left, is let in again ---
+st_addr_limit_per_forwarded:
+    push    rbx
+    push    r12
+    push    r13
+    xor     r12d, r12d                  ; clients from 203.0.113.7 so far
+    xor     r13d, r13d                  ; the first of them
+.fill:
+    lea     rdi, [t_xff_7]
+    mov     esi, AG_PROXY_IP
+    call    st_open_xff
+    test    rax, rax
+    jnz     .got
+    lea     eax, [r12 + 100]            ; 100 + the client that found no slot
+    jmp     .out
+.got:
+    cmp     dword [rax + AG_CLIENT.state], AGS_OPEN
+    je      .open
+    lea     eax, [r12 + 200]            ; 200 + the client that was not let in
+    jmp     .out
+.open:
+    test    r12d, r12d
+    jnz     .more
+    mov     r13, rax
+.more:
+    inc     r12d
+    cmp     r12d, AG_MAX_PER_ADDR
+    jb      .fill
+    lea     rdi, [t_xff_7]              ; one more from that address: 429, closed, logged
+    mov     esi, AG_PROXY_IP
+    call    st_open_xff
+    test    rax, rax
+    CHK     nz, 1
+    mov     rbx, rax
+    cmp     dword [rbx + AG_CLIENT.state], AGS_FREE
+    CHK     e, 2
+    cmp     dword [rbx + AG_CLIENT.tx_len], s_resp_429_len
+    CHK     e, 3
+    lea     rdi, [rbx + AG_CLIENT.tx]
+    lea     rsi, [s_resp_429]
+    mov     ecx, s_resp_429_len
+    call    st_same
+    test    eax, eax
+    CHK     nz, 4
+    lea     rdi, [t_log_many]
+    call    log_has
+    cmp     eax, 1
+    CHK     e, 5
+    lea     rdi, [t_xff_8]              ; another address has a count of its own
+    mov     esi, AG_PROXY_IP
+    call    st_open_xff
+    test    rax, rax
+    CHK     nz, 6
+    cmp     dword [rax + AG_CLIENT.state], AGS_OPEN
+    CHK     e, 7
+    mov     rdi, r13                    ; one of the first eight goes away: its address has room for one more
+    xor     esi, esi
+    lea     rdx, [s_c_eof]
+    call    client_close
+    lea     rdi, [t_xff_7]
+    mov     esi, AG_PROXY_IP
+    call    st_open_xff
+    test    rax, rax
+    CHK     nz, 8
+    cmp     dword [rax + AG_CLIENT.state], AGS_OPEN
+    CHK     e, 9
+    mov     rbx, rax                    ; that one goes away as well: seven are open, and one more has not finished its
+    mov     rdi, rbx                    ; request (its address is theirs): it is no connection yet, so it does not count
+    xor     esi, esi
+    lea     rdx, [s_c_eof]
+    call    client_close
+    call    st_accept
+    test    rax, rax
+    CHK     nz, 10
+    mov     dword [rax + AG_CLIENT.addr], T_IP(203, 0, 113, 7)
+    mov     rdi, rax
+    lea     rsi, [t_req_ok]
+    mov     edx, 8
+    call    st_feed                     ; (not the whole request: the client stays in its handshake)
+    lea     rdi, [t_xff_7]
+    mov     esi, AG_PROXY_IP
+    call    st_open_xff
+    test    rax, rax
+    CHK     nz, 11
+    cmp     dword [rax + AG_CLIENT.state], AGS_OPEN
+    CHK     e, 12
+    xor     eax, eax
+.out:
+    pop     r13
+    pop     r12
+    pop     rbx
+    ret
+
+; --- the X-Forwarded-For address is taken from the reverse proxy (peer 127.0.0.1) and from nobody else; of its list it
+; is the last entry, the one the proxy added; an IPv6 address is a key of its own ---
+st_addr_xff_trusted_from_loopback:
+    push    rbx
+    lea     rdi, [t_xff_list]           ; "1.2.3.4, 203.0.113.9"
+    mov     esi, AG_PROXY_IP
+    call    st_xff_addr
+    cmp     eax, T_IP(203, 0, 113, 9)
+    CHK     e, 1
+    lea     rdi, [t_xff_9]              ; any other peer does not get to name its address: it keeps its own
+    mov     esi, T_IP(198, 51, 100, 5)
+    call    st_xff_addr
+    cmp     eax, T_IP(198, 51, 100, 5)
+    CHK     e, 2
+    call    st_connect                  ; no header: the proxy's address
+    test    rax, rax
+    CHK     nz, 3
+    cmp     dword [rax + AG_CLIENT.addr], AG_PROXY_IP
+    CHK     e, 4
+    lea     rdi, [t_xff_v6]             ; an IPv6 address is no IPv4 one: the hash of its text, the same on every client
+    mov     esi, AG_PROXY_IP
+    call    st_xff_addr
+    mov     ebx, eax
+    test    ebx, ebx
+    CHK     nz, 5
+    lea     rdi, [t_xff_v6]
+    mov     esi, AG_PROXY_IP
+    call    st_xff_addr
+    cmp     eax, ebx
+    CHK     e, 6
+    cmp     eax, T_FNV_V6A
+    CHK     e, 7
+    lea     rdi, [t_xff_v6b]
+    mov     esi, AG_PROXY_IP
+    call    st_xff_addr
+    cmp     eax, T_FNV_V6B
+    CHK     e, 8
+    lea     rdi, [t_xff_blanks]         ; blanks and a tab around the comma and the entries are no part of the address
+    mov     esi, AG_PROXY_IP
+    call    st_xff_addr
+    cmp     eax, T_IP(203, 0, 113, 9)
+    CHK     e, 9
+    lea     rdi, [t_xff_port]           ; nor is a port
+    mov     esi, AG_PROXY_IP
+    call    st_xff_addr
+    cmp     eax, T_IP(203, 0, 113, 9)
+    CHK     e, 10
+    xor     eax, eax
+.out:
+    pop     rbx
+    ret
+
+; --- two X-Forwarded-For headers are a bad request, like any other header that may come once ---
+st_addr_duplicate_xff_400:
+    push    rbx
+    call    st_accept
+    test    rax, rax
+    CHK     nz, 1
+    mov     rbx, rax
+    mov     rdi, rbx
+    lea     rsi, [t_req_xff2]
+    mov     edx, t_req_xff2_len
+    call    st_feed
+    cmp     dword [rbx + AG_CLIENT.state], AGS_FREE
+    CHK     e, 2
+    cmp     dword [rbx + AG_CLIENT.tx_len], s_resp_400_len
+    CHK     e, 3
+    lea     rdi, [rbx + AG_CLIENT.tx]
+    lea     rsi, [s_resp_400]
+    mov     ecx, s_resp_400_len
+    call    st_same
+    test    eax, eax
+    CHK     nz, 4
+    lea     rdi, [t_log_bad]
+    call    log_has
+    cmp     eax, 1
+    CHK     e, 5
     xor     eax, eax
 .out:
     pop     rbx
