@@ -48,6 +48,18 @@ make windows-zip     # build/win/AssemblyCraft-0.14.0-win64.zip (exe + README-WI
 
 The full selftest suite runs under Wine: `wine build/win/assemblycraft.exe --selftest`. Windows and Linux builds play together in the same multiplayer world.
 
+### Web build
+
+The browser build plays at <https://baazcool.fr/assemblycraft/>. The same assembly is not rewritten: `tools/x86rc` statically recompiles the linked x86-64 binary to C (guest memory keeps the native addresses, registers become C locals), and Emscripten compiles that C to WebAssembly together with the browser back-end in `web/`. That back-end provides a fixed-function GL layer over WebGL 2, Web Audio, saves in IndexedDB and UDP over a WebSocket. The same C also builds natively, which is how the translation is checked. Python 3 and Docker (`emscripten/emsdk:7.0.1`) are needed.
+
+```sh
+make rc-test     # instruction-by-instruction differential test, then the recompiled native build's --selftest
+make web         # build/web/dist: index.html, index.js, index.wasm
+make web-serve   # serve it on http://127.0.0.1:8615/
+```
+
+Page parameters: each `arg=` is one command-line argument (`?arg=--play&arg=myworld&arg=--seed&arg=42`, `?arg=--join&arg=ABC123`), and `gate=` overrides the WebSocket gateway URL. Browser players reach the relay through `acgate` (`make gate`, `server/acgate.service`), which runs behind Caddy at `wss://icesflow.com/acgate`. Browser, Windows and Linux players share the same rooms. Design: `docs/superpowers/specs/2026-11-27-assemblycraft-web-build-design.md`.
+
 ## Multiplayer
 
 The host is authoritative: it owns the world (blocks, mobs, drops, time, quests) and every guest simulates only its own player. Guests' characters are saved by the host under `<world>/players/<name>.hdr`.
