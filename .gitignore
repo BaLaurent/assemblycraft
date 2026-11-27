@@ -1,3 +1,4 @@
 build/
 *.acw
 *.acw.tmp
+__pycache__/
