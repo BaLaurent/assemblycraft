@@ -1,0 +1,5 @@
+# AssemblyCraft web build (copied to build/web/dist/.htaccess by `make web`)
+AddType application/wasm .wasm
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE application/wasm
+</IfModule>

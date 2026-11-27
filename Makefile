@@ -58,6 +58,7 @@ rc-test: rc-native build/rc/insn/gen/forms.txt
 	./build/rc/assemblycraft-rc --selftest
 web: rc
 	$(DOCKER_EMSDK) python3 tools/x86rc/x86rc.py cc --target web --gen build/rc/gen --out build/web/dist
+	cp web/dist.htaccess build/web/dist/.htaccess
 web-serve: ; $(PYTHON) -m http.server 8615 --bind 127.0.0.1 --directory build/web/dist
 web-gltest:
 	mkdir -p build/web/gltest
