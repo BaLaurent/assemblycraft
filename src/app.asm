@@ -20,7 +20,7 @@ extern settings, settings_apply, settings_save, settings_path
 extern saves_scan, saves_entry_path, saves_new_world_dir, world_list
 extern render_world, render_update_chunks, ui_begin, ui_focus, hud_draw, hud_dt
 extern screen_title, screen_worlds, screen_create, screen_rename, screen_delete
-extern screen_settings, screen_controls, screen_pause, screen_inventory
+extern screen_settings, screen_controls, screen_audio, screen_pause, screen_inventory
 extern screen_crafting, screen_death, screen_loading, screen_furnace, screen_chest
 extern audio_update, player, body_init, world_origin_x, world_origin_z, world_header
 extern mobs_clear, inv, inv_sel, inv_close_screen, craft_size, surv, item_names
@@ -90,7 +90,7 @@ screens:
     dq screen_crafting, screen_death, 0, screen_furnace, screen_chest
     dq screen_trade, screen_dialog, screen_skills, screen_character
     dq screen_shrine, screen_leader, debug_frame, screen_mp_join, screen_mp_host, screen_chat, screen_event
-    dq screen_help, screen_ending
+    dq screen_help, screen_ending, screen_audio
 SCREEN_COUNT equ ($ - screens) / 8
 
 section .data

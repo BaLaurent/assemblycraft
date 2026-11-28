@@ -968,6 +968,7 @@ endstruc                                ; 24
 %define ST_EVENT        25              ; an event offer: Accept / Decline (rpgscreens.asm)
 %define ST_HELP         26              ; How to Play, from the pause menu (guide.asm)
 %define ST_ENDING       27              ; the ending after the King's first fall (ending.asm)
+%define ST_AUDIO        28              ; Settings > Audio: the volume sliders (options.asm)
 
 ; ---- key bindings (index into SETTINGS.keys) -----------------------------
 %define BIND_FORWARD    0
@@ -1063,7 +1064,7 @@ endstruc                                ; 24
 %define W_NOISE   3                     ; 15-bit LFSR, long mode
 %define W_NOISE93 4                     ; 15-bit LFSR, short (metallic) mode
 %define SOUND_MAX_SAMPLES 88200         ; 2.0 s, longest sound
-%define POOL_SAMPLES 1572864            ; 35.6 s, every sound back to back
+%define POOL_SAMPLES 2646000            ; 60 s, every sound back to back
 
 ; ---- colours: packed for glColor4ub as four bytes r,g,b,a -----------------
 %define RGBA(r,g,b,a) ((r)|((g)<<8)|((b)<<16)|((a)<<24))
@@ -1666,6 +1667,9 @@ struc SETTINGS
     .gui_scale:    resd 1               ; 0 = auto, 1..4
     .rune_alpha:   resd 1               ; opacity of the rune strip, 10..100 %, 100
     .first_steps:  resd 1               ; 0/1, 1: the first-steps objectives on the quest note
+    .vol_music:    resd 1               ; 0..100 %, 70: the music (CAT_MUSIC)
+    .vol_ambience: resd 1               ; 0..100 %, 80: birds, wind, drips (CAT_AMBIENT)
+    .vol_steps:    resd 1               ; 0..100 %, 100: footsteps (CAT_STEPS)
     .keys:         resd NUM_BINDINGS    ; GLFW key codes, 32..348
 endstruc
 
@@ -1727,8 +1731,13 @@ struc SFXINFO
     .jitter: resw 1                     ; +- cents of random pitch per play
     .cap:    resb 1                     ; most simultaneous voices of this sound
     .send:   resb 1                     ; echo send 0..255
-    .pad:    resw 1
+    .cat:    resb 1                     ; CAT_*: which volume slider scales it
+    .pad:    resb 1
 endstruc                                ; 8 bytes
+%define CAT_SFX     0                   ; the game's effects: the main volume only
+%define CAT_STEPS   1                   ; SETTINGS.vol_steps
+%define CAT_AMBIENT 2                   ; SETTINGS.vol_ambience
+%define CAT_MUSIC   3                   ; SETTINGS.vol_music
 
 ; one mixer voice (audio.asm)
 struc VOICE
@@ -1742,7 +1751,9 @@ struc VOICE
     .send:   resd 1
     .serial: resd 1                     ; start order, for stealing the oldest of a capped sound
 endstruc                                ; 48 bytes
-%define VOICES 16                       ; audio.asm's voices[VOICES]
+%define VOICES 24                       ; audio.asm's voices[VOICES]: the effects' first, then the music's
+%define SFX_VOICES 16                   ; voices start_voice picks from
+%define MUSIC_VOICES 8                  ; the last voices, the music's own (audio_play_note; a power of 2)
 
 ; an item entity lying in the world (not saved with the world)
 struc DROP

@@ -69,10 +69,10 @@ extern exp2_ss
     dd L_ATTACK, L_DECAY, L_SUSTAIN, L_RELEASE, L_LP, L_HP
 %endmacro
 
-; SINFO level (int16 K-weighted RMS), jitter (+- cents), cap (voices), send (echo 0..255)
-%macro SINFO 4
+; SINFO level (int16 K-weighted RMS), jitter (+- cents), cap (voices), send (echo 0..255)[, category CAT_*]
+%macro SINFO 4-5 CAT_SFX
     dw %1, %2
-    db %3, %4, 0, 0
+    db %3, %4, %5, 0
 %endmacro
 
 section .rodata
@@ -127,9 +127,9 @@ sfx_info:
     SINFO  2145, 250, 3,   0            ; 2  DIG_WOOD
     SINFO  2145, 300, 3,   0            ; 3  DIG_SOFT
     SINFO  2406, 150, 2,  40            ; 4  DIG_GLASS
-    SINFO  3071, 300, 2,   0            ; 5  STEP_STONE
-    SINFO  3071, 300, 2,   0            ; 6  STEP_WOOD
-    SINFO  3071, 350, 2,   0            ; 7  STEP_SOFT
+    SINFO  3071, 300, 2,   0, CAT_STEPS ; 5  STEP_STONE
+    SINFO  3071, 300, 2,   0, CAT_STEPS ; 6  STEP_WOOD
+    SINFO  3071, 350, 2,   0, CAT_STEPS ; 7  STEP_SOFT
     SINFO  4801, 120, 2,  20            ; 8  HURT
     SINFO  3186, 300, 2,   0            ; 9  EAT
     SINFO  3438, 150, 1,   0            ; 10 BURP

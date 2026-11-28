@@ -10,7 +10,7 @@
 default rel
 
 global audio_init, audio_update, audio_play, audio_play_at, audio_play_local_at, audio_shutdown
-global audio_mix, audio_reset, audio_enabled, voices
+global audio_mix, audio_reset, audio_enabled, voices, audio_play_pan, audio_play_note
 
 extern pa_simple_new, pa_simple_write, pa_simple_free
 extern sfx_build, sfx_table, sfx_pool, sfx_info
@@ -43,6 +43,8 @@ c_pan_max:   dd 0.6                     ; hard-left or hard-right source keeps 4
 c_inv_255:   dd 0.00392156862745098     ; echo send byte -> 0..1
 c_inv_1200:  dd 0.0008333333333333334   ; cents -> octaves
 c_2p32:      dd 4294967296.0            ; 1.0 in the 32.32 voice step
+c_inv_100:   dd 0.01
+cat_field:   dd -1, SETTINGS.vol_steps, SETTINGS.vol_ambience, SETTINGS.vol_music ; per CAT_*: its slider, -1 none
 c_2m32:      dd 2.3283064365386963e-10  ; low half of the 32.32 position -> fraction
 c_echo_lp:   dd 0.45                    ; echo-line damping: one-pole low-pass per pass
 c_echo_fb:   dd 0.35                    ; echo feedback
@@ -450,23 +452,39 @@ audio_shutdown:
 
 ; audio_play(edi snd, xmm0 vol): played centred, vol clamped to 0..1
 audio_play:
+    xorps   xmm1, xmm1                  ; pan 0
+; audio_play_pan(edi snd, xmm0 vol, xmm1 pan -1..1): played here only (never sent to the other peers)
+audio_play_pan:
     cmp     dword [audio_enabled], 0
     je      .off
-    xorps   xmm1, xmm1                  ; pan 0
     jmp     start_voice
 .off:
     ret
 
 ; start_voice(edi snd, xmm0 vol, xmm1 pan -1..1): starts sfx_table[snd] with gains from vol (clamped to
-; 0..1) and pan. Out-of-range snd or a vol of 0 starts nothing. A sound already at its cap of voices
-; restarts its oldest one; else a free voice is taken, else the one with the least samples left.
-; The pitch is jittered by up to sfx_info[snd].jitter cents (no RNG draw for a jitter of 0).
+; 0..1, then scaled by the volume slider of the sound's category, SFXINFO.cat) and pan. Out-of-range snd
+; or a volume that comes to 0 starts nothing. Only the first SFX_VOICES voices are used (the last ones
+; are the music's): a sound already at its cap of voices restarts its oldest one; else a free voice is
+; taken, else the one with the least samples left. The pitch is jittered by up to sfx_info[snd].jitter
+; cents (no RNG draw for a jitter of 0).
 start_voice:
     cmp     edi, NUM_SOUNDS
     jae     .none
     xorps   xmm2, xmm2
     maxss   xmm0, xmm2
     minss   xmm0, [c_one]
+    mov     eax, edi
+    lea     rcx, [sfx_info]
+    movzx   eax, byte [rcx + rax*8 + SFXINFO.cat]
+    lea     rcx, [cat_field]
+    mov     eax, [rcx + rax*4]
+    test    eax, eax
+    js      .gain
+    lea     rcx, [settings]
+    cvtsi2ss xmm3, dword [rcx + rax]
+    mulss   xmm3, [c_inv_100]
+    mulss   xmm0, xmm3
+.gain:
     ucomiss xmm0, xmm2
     jbe     .none
     push    rbp
@@ -482,7 +500,7 @@ start_voice:
     lea     r12, [sfx_info]
     lea     r12, [r12 + rbx*8]
     lea     r8, [voices]
-    mov     ecx, VOICES
+    mov     ecx, SFX_VOICES
     xor     r9d, r9d                    ; voices already playing snd
     xor     r10d, r10d                  ; the oldest of them
     mov     r11d, 0xFFFFFFFF            ; its serial
@@ -548,39 +566,81 @@ start_voice:
     mov     [r14 + VOICE.step], r10
     movss   xmm0, [rsp]
     movss   xmm1, [rsp + 4]
-    movss   xmm2, [c_one]
-    subss   xmm2, xmm1
-    minss   xmm2, [c_one]
-    mulss   xmm2, xmm0
-    movss   [r14 + VOICE.gl], xmm2      ; vol * min(1, 1 - pan)
-    movss   xmm2, [c_one]
-    addss   xmm2, xmm1
-    minss   xmm2, [c_one]
-    mulss   xmm2, xmm0
-    movss   [r14 + VOICE.gr], xmm2      ; vol * min(1, 1 + pan)
-    movzx   eax, byte [r12 + SFXINFO.send]
-    cvtsi2ss xmm2, eax
-    mulss   xmm2, [c_inv_255]
-    mulss   xmm2, xmm0
-    movss   [r14 + VOICE.send], xmm2
-    mov     qword [r14 + VOICE.pos], 0
-    lea     rax, [sfx_table]
-    mov     ecx, [rax + rbx*8]          ; offset, samples
-    mov     edx, [rax + rbx*8 + 4]      ; length
-    lea     rax, [sfx_pool]
-    lea     rax, [rax + rcx*2]
-    mov     [r14 + VOICE.ptr], rax
-    mov     [r14 + VOICE.snd], ebx
-    mov     eax, [audio_serial]
-    mov     [r14 + VOICE.serial], eax
-    inc     eax
-    mov     [audio_serial], eax
-    mov     [r14 + VOICE.len], edx
+    mov     rdi, r14
+    mov     rsi, r12
+    mov     edx, ebx
+    call    voice_begin
     add     rsp, 16
     pop     r14
     pop     r13
     pop     r12
     pop     rbx
     pop     rbp
+.none:
+    ret
+
+; voice_begin(rdi VOICE*, rsi SFXINFO*, edx snd, xmm0 vol, xmm1 pan): the voice plays snd from its start
+; (the caller has set its step): left and right gains by the pan law vol * min(1, 1 -+ pan), the echo
+; send of the sound, the next serial. Leaf.
+voice_begin:
+    movss   xmm2, [c_one]
+    subss   xmm2, xmm1
+    minss   xmm2, [c_one]
+    mulss   xmm2, xmm0
+    movss   [rdi + VOICE.gl], xmm2      ; vol * min(1, 1 - pan)
+    movss   xmm2, [c_one]
+    addss   xmm2, xmm1
+    minss   xmm2, [c_one]
+    mulss   xmm2, xmm0
+    movss   [rdi + VOICE.gr], xmm2      ; vol * min(1, 1 + pan)
+    movzx   eax, byte [rsi + SFXINFO.send]
+    cvtsi2ss xmm2, eax
+    mulss   xmm2, [c_inv_255]
+    mulss   xmm2, xmm0
+    movss   [rdi + VOICE.send], xmm2
+    mov     qword [rdi + VOICE.pos], 0
+    lea     rax, [sfx_table]
+    mov     ecx, [rax + rdx*8]          ; offset, samples
+    mov     r8d, [rax + rdx*8 + 4]      ; length
+    lea     rax, [sfx_pool]
+    lea     rax, [rax + rcx*2]
+    mov     [rdi + VOICE.ptr], rax
+    mov     [rdi + VOICE.snd], edx
+    mov     eax, [audio_serial]
+    mov     [rdi + VOICE.serial], eax
+    inc     eax
+    mov     [audio_serial], eax
+    mov     [rdi + VOICE.len], r8d
+    ret
+
+; audio_play_note(edi snd, esi slot, xmm0 vol, xmm1 pan, xmm2 ratio): a note of the music: snd played at
+; ratio times its rendered pitch in music voice SFX_VOICES + slot % MUSIC_VOICES (which it takes over),
+; vol (0..1) scaled by the Music slider. No jitter, no cap; never sent to the other peers.
+audio_play_note:
+    cmp     dword [audio_enabled], 0
+    je      .none
+    cmp     edi, NUM_SOUNDS
+    jae     .none
+    cvtsi2ss xmm3, dword [settings + SETTINGS.vol_music]
+    mulss   xmm3, [c_inv_100]
+    mulss   xmm0, xmm3
+    xorps   xmm3, xmm3
+    maxss   xmm0, xmm3
+    minss   xmm0, [c_one]
+    ucomiss xmm0, xmm3
+    jbe     .none
+    and     esi, MUSIC_VOICES - 1
+    add     esi, SFX_VOICES
+    imul    esi, esi, VOICE_size
+    lea     rax, [voices]
+    add     rax, rsi
+    mulss   xmm2, [c_2p32]
+    cvtss2si rcx, xmm2
+    mov     [rax + VOICE.step], rcx
+    mov     edx, edi
+    lea     rsi, [sfx_info]
+    lea     rsi, [rsi + rdx*8]
+    mov     rdi, rax
+    jmp     voice_begin
 .none:
     ret

@@ -91,6 +91,7 @@ extern test_ui_nine_layout
 extern test_ability_bar_binding, test_archetype_titles, test_web_view_mapping
 extern test_sheet_sections
 extern test_sfx_clean_edges, test_audio_pan, test_audio_caps_jitter_limiter
+extern test_audio_categories, test_audio_music_voices_reserved
 extern test_marksman_path_and_dex, test_marksman_abilities, test_bullet_damage_pipeline, test_special_ammo_gating
 extern test_planes_view
 extern test_gun_attachment_effects, test_new_guns_fire, test_attach_craft
@@ -371,6 +372,8 @@ tests:
     TEST sfx_clean_edges
     TEST audio_pan
     TEST audio_caps_jitter_limiter
+    TEST audio_categories
+    TEST audio_music_voices_reserved
     TEST marksman_path_and_dex
     TEST special_ammo_gating
     TEST marksman_abilities
@@ -727,6 +730,8 @@ section .rodata
     TESTNAME sfx_clean_edges
     TESTNAME audio_pan
     TESTNAME audio_caps_jitter_limiter
+    TESTNAME audio_categories
+    TESTNAME audio_music_voices_reserved
     TESTNAME marksman_path_and_dex
     TESTNAME special_ammo_gating
     TESTNAME marksman_abilities

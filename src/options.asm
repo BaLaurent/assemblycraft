@@ -9,7 +9,7 @@
 %include "gl.inc"
 default rel
 
-global screen_settings, screen_controls, key_name, bind_labels
+global screen_settings, screen_controls, screen_audio, key_name, bind_labels
 
 extern ui_w, ui_h, ui_input
 extern ui_rect, ui_panel, ui_ribbon, ui_text_ink, ui_text_ink_centered, ui_button, ui_slider
@@ -33,6 +33,8 @@ s_empty:        db 0
 s_settings:     db "Settings", 0
 s_controls:     db "Controls", 0
 s_controls_btn: db "Controls...", 0
+s_audio_btn:    db "Audio...", 0
+s_audio:        db "Audio", 0
 s_done:         db "Done", 0
 s_reset_keys:   db "Reset Keys", 0
 s_page_runes:   db "Rune keys", 0
@@ -45,6 +47,9 @@ s_pct:          db "%", 0
 s_render:       db "Render Dist: ", 0  ; "Render Distance: 16 chunks" overflows a 150-wide slider
 s_chunks:       db " chunks", 0
 s_volume:       db "Volume: ", 0
+s_music:        db "Music: ", 0
+s_ambience:     db "Ambience: ", 0
+s_footsteps:    db "Footsteps: ", 0
 s_difficulty:   db "Difficulty: ", 0
 s_gui_scale:    db "GUI Scale: ", 0
 s_rune_alpha:   db "Rune Opacity: ", 0
@@ -163,6 +168,12 @@ slider_volume:  dq settings + SETTINGS.volume, s_volume, s_pct
                 dd 0, 100
 slider_rune:    dq settings + SETTINGS.rune_alpha, s_rune_alpha, s_pct
                 dd 10, 100
+slider_music:   dq settings + SETTINGS.vol_music, s_music, s_pct
+                dd 0, 100
+slider_ambience: dq settings + SETTINGS.vol_ambience, s_ambience, s_pct
+                dd 0, 100
+slider_steps:   dq settings + SETTINGS.vol_steps, s_footsteps, s_pct
+                dd 0, 100
 capturing:      dd -1                   ; binding row waiting for a key, or -1
 ctrl_page:      dd 0                    ; Controls page: 0 the general bindings, 1 the rune keys
 
@@ -313,7 +324,18 @@ screen_settings:
     SLIDER  slider_fov, -155, 0
     SLIDER  slider_sens, 5, 0
     SLIDER  slider_render, -155, 1
-    SLIDER  slider_volume, 5, 1
+    lea     rdi, [s_audio_btn]          ; the volumes have a page of their own
+    lea     esi, [r12 + 5]
+    mov     edx, 36 + 24*1
+    mov     ecx, 150
+    mov     r8d, 1
+    call    ui_button
+    test    eax, eax
+    jz      .no_audio
+    mov     edi, ST_AUDIO
+    call    app_goto
+    jmp     .ret
+.no_audio:
     CYCLE   s_difficulty, difficulty_names, SETTINGS.difficulty, -155, 2, 4
     CYCLE   s_gui_scale, scale_names, SETTINGS.gui_scale, 5, 2, 5
     CYCLE   s_invert, onoff_names, SETTINGS.invert_mouse, -155, 3, 2
@@ -358,6 +380,49 @@ screen_settings:
     lea     rdi, [settings_path]
     call    settings_save
     mov     edi, [app_settings_parent]
+    call    app_goto
+.ret:
+    add     rsp, 8
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; ---- Audio screen ------------------------------------------------------------
+
+; screen_audio(): the volumes: Volume (every sound), Music, Ambience and Footsteps (the categories'
+; sliders, audio.asm); Done or Escape go back to Settings, which saves them
+screen_audio:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    sub     rsp, 8
+    mov     dword [app_entered], 0
+    mov     r12d, [ui_w]
+    shr     r12d, 1                     ; cx
+    lea     rdi, [s_audio]
+    mov     esi, 330
+    call    screen_page
+    SLIDER  slider_volume, -75, 0
+    SLIDER  slider_music, -75, 1
+    SLIDER  slider_ambience, -75, 2
+    SLIDER  slider_steps, -75, 3
+    lea     rdi, [s_done]
+    lea     esi, [r12 - 100]
+    mov     edx, [ui_h]
+    sub     edx, 28
+    mov     ecx, 200
+    mov     r8d, 1
+    call    ui_button
+    test    eax, eax
+    jnz     .back
+    cmp     dword [ui_input + UIINPUT.escape], 0
+    je      .ret
+.back:
+    mov     edi, ST_SETTINGS
     call    app_goto
 .ret:
     add     rsp, 8

@@ -5,9 +5,10 @@
 default rel
 
 global test_sfx_clean_edges, test_audio_pan, test_audio_caps_jitter_limiter, test_planes_hum
+global test_audio_categories, test_audio_music_voices_reserved
 
 extern sfx_build, sfx_table, sfx_pool
-extern audio_mix, audio_reset, audio_enabled, audio_play, audio_play_at, voices
+extern audio_mix, audio_reset, audio_enabled, audio_play, audio_play_at, audio_play_note, voices
 extern settings, player, rng_seed, rng_next
 extern planes, planes_clear, planes_hum
 
@@ -430,6 +431,142 @@ test_audio_caps_jitter_limiter:
     pop     r12
     pop     rbx
     pop     rbp
+    ret
+
+; ---- volume categories and the music's voices ----------------------------------------------------------------
+
+; find_voice(edi snd) -> rax the first playing voice of snd, or 0. Leaf.
+find_voice:
+    lea     rax, [voices]
+    mov     ecx, VOICES
+.l:
+    cmp     dword [rax + VOICE.len], 0
+    je      .next
+    cmp     [rax + VOICE.snd], edi
+    je      .ret
+.next:
+    add     rax, VOICE_size
+    dec     ecx
+    jnz     .l
+    xor     eax, eax
+.ret:
+    ret
+
+; default_sliders(): the category sliders back to their defaults (music 70, ambience 80, footsteps 100)
+default_sliders:
+    mov     dword [settings + SETTINGS.vol_music], 70
+    mov     dword [settings + SETTINGS.vol_ambience], 80
+    mov     dword [settings + SETTINGS.vol_steps], 100
+    ret
+
+; test_audio_categories: a footstep at Footsteps 0 starts no voice; at 50 its gain is half the one at 100;
+; a click (CAT_SFX) plays at full gain with the three category sliders at 0
+test_audio_categories:
+    push    rbx
+    call    mix_setup
+    mov     ebx, 1
+    mov     dword [settings + SETTINGS.vol_steps], 0
+    mov     edi, SND_STEP_STONE
+    movss   xmm0, [k_one]
+    call    audio_play
+    mov     edi, SND_STEP_STONE
+    call    find_voice
+    test    rax, rax
+    jnz     .out
+    mov     ebx, 2
+    mov     dword [settings + SETTINGS.vol_steps], 100
+    mov     edi, SND_STEP_STONE
+    movss   xmm0, [k_one]
+    call    audio_play
+    mov     edi, SND_STEP_STONE
+    call    find_voice
+    test    rax, rax
+    jz      .out
+    cmp     dword [rax + VOICE.gl], __float32__(1.0)
+    jne     .out
+    mov     ebx, 3
+    call    audio_reset
+    mov     dword [settings + SETTINGS.vol_steps], 50
+    mov     edi, SND_STEP_STONE
+    movss   xmm0, [k_one]
+    call    audio_play
+    mov     edi, SND_STEP_STONE
+    call    find_voice
+    test    rax, rax
+    jz      .out
+    cmp     dword [rax + VOICE.gl], __float32__(0.5)
+    jne     .out
+    mov     ebx, 4
+    call    audio_reset
+    mov     dword [settings + SETTINGS.vol_steps], 0
+    mov     dword [settings + SETTINGS.vol_ambience], 0
+    mov     dword [settings + SETTINGS.vol_music], 0
+    mov     edi, SND_CLICK
+    movss   xmm0, [k_one]
+    call    audio_play
+    mov     edi, SND_CLICK
+    call    find_voice
+    test    rax, rax
+    jz      .out
+    cmp     dword [rax + VOICE.gl], __float32__(1.0)
+    jne     .out
+    xor     ebx, ebx
+.out:
+    call    default_sliders
+    call    mix_teardown
+    mov     eax, ebx
+    pop     rbx
+    ret
+
+; test_audio_music_voices_reserved: twenty different effects at once leave the last MUSIC_VOICES voices
+; free; a note in slot 3 at ratio 2 takes voice SFX_VOICES + 3 with step 2.0 in 32.32
+test_audio_music_voices_reserved:
+    push    rbx
+    push    r12
+    sub     rsp, 8
+    call    mix_setup
+    mov     ebx, 1
+    mov     r12d, SND_HURT              ; 20 sounds from HURT on: none is a footstep
+.start:
+    mov     edi, r12d
+    movss   xmm0, [k_one]
+    call    audio_play
+    inc     r12d
+    cmp     r12d, SND_HURT + 20
+    jb      .start
+    lea     rax, [voices + SFX_VOICES * VOICE_size]
+    mov     ecx, MUSIC_VOICES
+.free:
+    cmp     dword [rax + VOICE.len], 0
+    jne     .out
+    add     rax, VOICE_size
+    dec     ecx
+    jnz     .free
+    mov     ebx, 2
+    mov     dword [settings + SETTINGS.vol_music], 100
+    mov     edi, SND_CLICK
+    mov     esi, 3
+    movss   xmm0, [k_one]
+    xorps   xmm1, xmm1
+    mov     dword [rsp], __float32__(2.0)
+    movss   xmm2, [rsp]
+    call    audio_play_note
+    lea     rax, [voices + (SFX_VOICES + 3) * VOICE_size]
+    cmp     dword [rax + VOICE.len], 0
+    je      .out
+    cmp     dword [rax + VOICE.snd], SND_CLICK
+    jne     .out
+    mov     rcx, 2 << 32
+    cmp     [rax + VOICE.step], rcx
+    jne     .out
+    xor     ebx, ebx
+.out:
+    call    default_sliders
+    call    mix_teardown
+    mov     eax, ebx
+    add     rsp, 8
+    pop     r12
+    pop     rbx
     ret
 
 ; ---- a plane's engine ---------------------------------------------------------------------------------------
