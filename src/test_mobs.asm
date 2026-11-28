@@ -10,6 +10,7 @@ global test_zombie_windup_can_be_parried, test_elite_saved_and_tougher, test_npc
 global test_boss_phases_slam_and_summons, test_mob_kill_awards_xp_and_coins
 global test_mob_levels_and_scaling, test_elite_affixes
 global test_entities_rebase, test_entities_remove_box, test_mob_water_ai
+global test_mob_avoids_ledge
 
 extern rpg_spend, rpg_bar_set
 extern mobs, mobs_clear, mobs_step, mob_spawn, mobs_raycast, mob_hurt, mob_count_type, mob_count_kind
@@ -31,6 +32,7 @@ extern mob_set_level, mob_level_for, mob_dmg_mult, mob_resist, mob_affix_name
 extern combat_burn_t, combat_chill_t, combat_poison_t, combat_poison, rpg_stats
 extern explode_dmg_mult
 extern world_origin_x, world_origin_z
+extern mob_water_ahead
 
 section .rodata
 align 4
@@ -3135,6 +3137,104 @@ test_mob_water_ai:
     call    mobs_step
     cmp     dword [r12 + MOB.input + INPUT.jump], 0
     jne     .fail
+    xor     ebx, ebx
+    jmp     .ret
+.fail:
+    mov     ebx, 1
+.ret:
+    call    mobs_clear
+    call    combat_reset
+    mov     eax, ebx
+    add     rsp, 16
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; LEDGE_IS want: mob_water_ahead of the mob in r12 comes to `want`
+%macro LEDGE_IS 1
+    mov     rdi, r12
+    call    mob_water_ahead
+    cmp     eax, %1
+    jne     .fail
+%endmacro
+
+; Ledges. A zombie at (8.5, 11, 8.5) facing +x looks at the column (9, 8) of the stone floor (y = 10, nothing
+; under it): mob_water_ahead says no for the floor, for a step down (stone one cell below the missing floor)
+; and for a drop of 2 onto stone, and yes for a drop of 3 (the three cells under its feet empty), for LAVA or
+; WATER 2 or 3 cells down and for WATER in the cell of its feet. A zombie hunting a player across a pit of that
+; depth (x 12..19, z 6..14 with the floor taken out) stops at its edge (fwd 0) and never goes in.
+; r12 = the zombie, rbx = a counter, frame: [rsp] the highest x it reached
+test_mob_avoids_ledge:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    sub     rsp, 16
+    call    world_clear
+    call    fixture
+    call    reset_player
+    call    combat_reset
+    SETF    [player + BODY.x], 2.5
+    SETF    [player + BODY.z], 2.5
+    SPAWN   MOB_ZOMBIE, k_8_5, k_8_5
+    test    eax, eax
+    js      .fail
+    mov     edi, eax
+    call    mob_ptr
+    mov     r12, rax
+    SETF    [r12 + BODY.yaw], 90.0
+    mov     dword [r12 + MOB.input + INPUT.fwd], 1
+    LEDGE_IS 0                          ; the floor ahead
+    SETBLOCK 9, 10, 8, AIR
+    SETBLOCK 9, 9, 8, STONE
+    LEDGE_IS 0                          ; a step down of one block
+    SETBLOCK 9, 9, 8, AIR
+    SETBLOCK 9, 8, 8, STONE
+    LEDGE_IS 0                          ; a drop of two onto stone
+    SETBLOCK 9, 8, 8, AIR
+    LEDGE_IS 1                          ; nothing in the three cells under its feet
+    SETBLOCK 9, 9, 8, LAVA
+    LEDGE_IS 1                          ; lava two down
+    SETBLOCK 9, 9, 8, WATER
+    LEDGE_IS 1                          ; water two down
+    SETBLOCK 9, 9, 8, AIR
+    SETBLOCK 9, 8, 8, LAVA
+    LEDGE_IS 1                          ; lava three down
+    SETBLOCK 9, 8, 8, AIR
+    SETBLOCK 9, 11, 8, WATER
+    LEDGE_IS 1                          ; water in the cell of its feet
+    SETBLOCK 9, 11, 8, AIR
+    SETBLOCK 9, 10, 8, STONE
+    LEDGE_IS 0                          ; the floor again
+    call    mobs_clear
+    FILLB   12, 10, 6, 19, 10, 14, AIR  ; the pit
+    mov     dword [game_time], 40000
+    SETF    [player + BODY.x], 22.5
+    SETF    [player + BODY.y], 11.0
+    SETF    [player + BODY.z], 10.5
+    SPAWN   MOB_ZOMBIE, k_8_5, k_10_5
+    test    eax, eax
+    js      .fail
+    mov     edi, eax
+    call    mob_ptr
+    mov     r12, rax
+    mov     dword [rsp], 0
+    mov     ebx, 300
+.zombie:
+    call    mobs_step
+    movss   xmm0, [r12 + BODY.x]
+    maxss   xmm0, [rsp]
+    movss   [rsp], xmm0
+    dec     ebx
+    jnz     .zombie
+    movss   xmm0, [rsp]
+    ucomiss xmm0, [k_11_0]
+    jbe     .fail                       ; it came up to the pit...
+    ucomiss xmm0, [k_12_0]
+    jae     .fail                       ; ...and not into it
+    cmp     dword [r12 + MOB.input + INPUT.fwd], 0
+    jne     .fail                       ; standing at the edge
     xor     ebx, ebx
     jmp     .ret
 .fail:

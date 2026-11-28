@@ -5,7 +5,7 @@
 %include "common.inc"
 default rel
 
-global status_apply, status_apply_ex, status_step, status_speed_mult, status_damage_mult
+global status_apply, status_apply_env, status_apply_ex, status_step, status_speed_mult, status_damage_mult
 
 extern mobs, mob_strike, rpg_stats, gear_powers
 extern combat_hit_flags, dmgnum_text, audio_play_at, net_role, net_status_out
@@ -102,6 +102,15 @@ status_apply:
     pop     rbx
     pop     rbp
     ret
+
+; status_apply_env(edi mob, esi kind, xmm0 magnitude): put one status (STS_*) on a mob that nobody caused with
+; his stats: what the world does (a mob standing in lava). status_apply_ex with no DOT_DMG and no Viper
+; amulet, so the local player's Lethality and Viper gear do not strengthen a burn he did not light. Applied
+; here on every role: the host simulates the mobs the world burns.
+status_apply_env:
+    xor     edx, edx
+    xor     ecx, ecx
+    jmp     status_apply_ex
 
 ; status_apply_ex(edi mob, esi kind, xmm0 magnitude, edx dot_stat, ecx viper): put one status (STS_*) on a
 ; mob. magnitude is the scaled damage of the hit that causes it; D = 1 + dot_stat / 100 (the applier's

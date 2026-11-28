@@ -11,6 +11,7 @@
 default rel
 
 global test_lava_burns, test_new_biome_consumers
+global test_lava_burn_unscaled
 
 extern world_clear, world_set, world_get, world_locate
 extern player, body_init, body_step, body_in_liquid
@@ -23,6 +24,7 @@ extern game_frame, frame_input, inv_clear, inv_sel, input_captured, game_open_sc
 extern game_heavy_s, game_break_progress, brk_y
 extern hud_biome_name, str_eq
 extern camp_clearing, camp_homes, structures_stamp
+extern rpg_stats
 
 section .rodata
 align 4
@@ -67,7 +69,7 @@ biome_expect: dq s_ocean, s_plains, s_forest, s_desert, s_snow, s_swamp, s_mount
 homes_expect:
     dd (1 << BIOME_PLAINS) | (1 << BIOME_FOREST) | (1 << BIOME_BIRCH)           ; villagers
     dd (1 << BIOME_FOREST) | (1 << BIOME_MOUNTAINS) | (1 << BIOME_SAVANNA)      ; bandits
-    dd (1 << BIOME_SWAMP)                                                       ; cult
+    dd (1 << BIOME_SWAMP) | (1 << BIOME_TAIGA)                                  ; cult
     dd (1 << BIOME_SNOW) | (1 << BIOME_TAIGA) | (1 << BIOME_MOUNTAINS)          ; beastfolk
     dd (1 << BIOME_MOUNTAINS)                                                   ; stonekin
 ; the cells of the camp buffer (index (y << 8) | (z << 4) | x) check_clearing looks at: the top block at y = 40 (the centre
@@ -745,6 +747,56 @@ mob_steps:
     add     rsp, 8
     ret
 
+; zombie_loss(edi dot) -> eax the health a zombie standing in a 7 x 7 lava pool has lost after 5 steps while the
+; local player's DOT_DMG stat is `dot` (the lava's strike of 4 and the first tick of the burn), -1 when it never
+; stood there. The player is far away, it is night and ai_timer is long, as in check_zombie.
+; r12d = dot, rbx = the zombie
+zombie_loss:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    sub     rsp, 8
+    mov     r12d, edi
+    call    arena
+    mov     [rpg_stats + STAT_DOT_DMG * 4], r12d    ; (arena's rpg_reset zeroed it)
+    PLAYER_AT 2.5, 11.0, 2.5
+    FILL    24, 11, 24, 30, 11, 30, LAVA
+    mov     edi, MOB_ZOMBIE
+    movss   xmm0, [k_27_5]
+    movss   xmm1, [k_11_0]
+    movss   xmm2, [k_27_5]
+    call    mob_spawn
+    test    eax, eax
+    js      .none
+    mov     edi, eax
+    call    mob_ptr
+    mov     rbx, rax
+    mov     dword [rbx + MOB.ai_timer], 100000
+    mov     dword [rbx + MOB.input + INPUT.fwd], 0
+    mov     r13d, 5
+    call    mob_steps
+    cmp     dword [rbx + MOB.type], MOB_ZOMBIE
+    jne     .none
+    mov     eax, [rbx + MOB.max_health]
+    sub     eax, [rbx + MOB.health]
+    jmp     .out
+.none:
+    mov     eax, -1
+.out:
+    mov     ebx, eax
+    mov     dword [rpg_stats + STAT_DOT_DMG * 4], 0
+    call    mobs_clear
+    call    drops_clear
+    mov     eax, ebx
+    add     rsp, 8
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
 ; check_pig() -> eax 0 when pig_run passes for a lava pool flush with the floor (y = 10: the cell below the pig's feet
 ; level holds the lava ahead of it) and for one standing on it (y = 11: the cell at the feet level does)
 check_pig:
@@ -948,6 +1000,56 @@ test_lava_burns:
     mov     [input_captured], eax
     mov     eax, ebx
     add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; ---- test_lava_burn_unscaled ---------------------------------------------------------
+
+; A zombie in lava burns for what the lava does, not for what the local player's gear adds: with +100 % damage
+; over time (STAT_DOT_DMG 100) it has lost the same health after 5 steps as with none (the strike and one tick).
+; The caller's game_mode, game_time, difficulty and input_captured are restored.
+; r12d = the health lost with no DOT_DMG
+test_lava_burn_unscaled:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    mov     eax, [game_mode]
+    mov     [saved], eax
+    mov     eax, [game_time]
+    mov     [saved + 4], eax
+    mov     eax, [settings + SETTINGS.difficulty]
+    mov     [saved + 8], eax
+    mov     eax, [input_captured]
+    mov     [saved + 12], eax
+    xor     edi, edi
+    call    zombie_loss
+    mov     r12d, eax
+    test    eax, eax
+    jle     .fail                       ; it must have burnt at all
+    mov     edi, 100
+    call    zombie_loss
+    cmp     eax, r12d
+    jne     .fail
+    xor     ebx, ebx
+    jmp     .done
+.fail:
+    mov     ebx, 1
+.done:
+    call    mobs_clear
+    call    combat_reset
+    call    survival_reset
+    mov     eax, [saved]
+    mov     [game_mode], eax
+    mov     eax, [saved + 4]
+    mov     [game_time], eax
+    mov     eax, [saved + 8]
+    mov     [settings + SETTINGS.difficulty], eax
+    mov     eax, [saved + 12]
+    mov     [input_captured], eax
+    mov     eax, ebx
+    pop     r12
     pop     rbx
     pop     rbp
     ret

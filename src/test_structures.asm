@@ -70,10 +70,10 @@ k_210_5: dd 210.5
 k_212:   dd 212.0
 k_250_5: dd 250.5
 k_50_5:  dd 50.5
-k_m755_5: dd -755.5
-k_m661_5: dd -661.5
-k_184_5: dd 184.5
-k_76_5: dd 76.5
+k_637_5: dd 637.5
+k_310_5: dd 310.5
+k_182_5: dd 182.5
+k_73_5: dd 73.5
 
 ; the plan's trigger boxes relative to a site's (x, y, z): lo dx, dy, dz, hi dx, dy, dz, by kind - 1
 t_box:
@@ -85,7 +85,7 @@ t_box:
 t_homes:
     dd (1 << BIOME_PLAINS) | (1 << BIOME_FOREST) | (1 << BIOME_BIRCH)
     dd (1 << BIOME_FOREST) | (1 << BIOME_MOUNTAINS) | (1 << BIOME_SAVANNA)
-    dd (1 << BIOME_SWAMP)
+    dd (1 << BIOME_SWAMP) | (1 << BIOME_TAIGA)
     dd (1 << BIOME_SNOW) | (1 << BIOME_TAIGA) | (1 << BIOME_MOUNTAINS)
     dd (1 << BIOME_MOUNTAINS)
 ; the regions searched for a site and compared: (arx, arz) pairs, the origin's region first
@@ -2673,11 +2673,12 @@ check_super:
     ret
 
 ; check_site_exits() -> eax 0 when, over the 169 regions -6 .. 6 of the current seed, no crypt stands
-; at an OCEAN or RIVER centre and the stair tunnel of every dungeon and crypt - it leaves the west
-; wall at x - 5 or x - 8 with y0 = floor - 1, as stair_tunnel is called - comes out within 60
-; columns with its feet y0 + i + 1 higher than SEA_LEVEL. Else the failures found, OR-ed: 2 a crypt
-; under an ocean or a river, 4 a tunnel that never comes out, 8 an exit at or below the sea (the
-; sweep goes on after a failure, so one run names every rule that fails).
+; at an OCEAN or RIVER centre, no dungeon or crypt stands on a SHORE and the stair tunnel of every
+; dungeon and crypt - it leaves the west wall at x - 5 or x - 8 with y0 = floor - 1, as stair_tunnel
+; is called - comes out within 60 columns with its feet y0 + i + 1 higher than SEA_LEVEL. Else the
+; failures found, OR-ed: 2 a crypt under an ocean or a river, 4 a tunnel that never comes out, 8 an
+; exit at or below the sea, 16 a dungeon or crypt on a shore (the sweep goes on after a failure, so
+; one run names every rule that fails).
 ; Frame: [rsp] arx, [rsp+4] arz.
 check_site_exits:
     push    rbp
@@ -2702,6 +2703,17 @@ check_site_exits:
 .site:
     test    r14d, r14d
     jz      .next
+    mov     eax, [r15 + SITE.kind]
+    sub     eax, SITE_DUNGEON
+    cmp     eax, SITE_CRYPT - SITE_DUNGEON
+    ja      .not_shore                  ; neither a dungeon nor a crypt
+    mov     edi, [r15 + SITE.x]
+    mov     esi, [r15 + SITE.z]
+    call    gen_biome
+    cmp     eax, BIOME_SHORE
+    jne     .not_shore
+    or      r13d, 16
+.not_shore:
     mov     ebx, 5                      ; where the tunnel leaves the wall: x - 5 for a dungeon
     cmp     dword [r15 + SITE.kind], SITE_DUNGEON
     je      .tunnel
@@ -2874,12 +2886,54 @@ check_camp_clearing:
     pop     rbp
     ret
 
+; cult_camps() -> eax how many of the camps camp_plan places over the 100 super-regions -5 .. 4 of the
+; current seed (the ones camp_of_faction searches) are the Ashen Cult's
+cult_camps:
+    push    r12
+    push    r13
+    push    r14
+    xor     r14d, r14d
+    mov     r13d, -5                    ; sz
+.sz:
+    mov     r12d, -5                    ; sx
+.sx:
+    mov     edi, r12d
+    mov     esi, r13d
+    lea     rdx, [plan_a]
+    call    camp_plan
+    mov     ecx, eax
+    lea     rax, [plan_a]
+.camp:
+    test    ecx, ecx
+    jz      .next
+    cmp     dword [rax + SITE.index], FAC_CULT
+    jne     .camp_next
+    inc     r14d
+.camp_next:
+    add     rax, SITE_size
+    dec     ecx
+    jmp     .camp
+.next:
+    inc     r12d
+    cmp     r12d, 4
+    jle     .sx
+    inc     r13d
+    cmp     r13d, 4
+    jle     .sz
+    mov     eax, r14d
+    pop     r14
+    pop     r13
+    pop     r12
+    ret
+
 ; seed 42: the camps of the super-regions (0, 0) and (-1, -1) obey the plan (check_super); over the 25
 ; regions -2..2 no region has more than 2 dungeons or 1 crypt, a crypt is only in regions with even
 ; arx and arz, at least 5 of the 9 such regions have one and at least 20 of the 25 regions have a
-; dungeon; over the 169 regions -6..6 no crypt stands under an ocean or a river and the stair tunnel
-; of every dungeon and crypt comes out above the sea (check_site_exits; its result, 2, 4 or 8 OR-ed,
-; names the rules that fail); the first camp is a clearing (check_camp_clearing)
+; dungeon; over the 169 regions -6..6 no crypt stands under an ocean or a river, no dungeon or crypt
+; stands on a shore and the stair tunnel of every dungeon and crypt comes out above the sea
+; (check_site_exits; its result, 2, 4, 8 or 16 OR-ed, names the rules that fail); over the 100
+; super-regions -5..4 at least 12 camps are the Cult's (swamp alone gave 4; swamp and taiga give 60);
+; the first camp is a clearing (check_camp_clearing)
 ; Frame: [rsp] arx, [rsp+4] arz, [rsp+8] regions with a dungeon, [rsp+12] crypts.
 test_region_plan_camps:
     push    rbp
@@ -2960,6 +3014,9 @@ test_region_plan_camps:
     call    check_site_exits
     test    eax, eax
     jnz     .out
+    call    cult_camps
+    cmp     eax, 12
+    jb      .fail
     call    check_camp_clearing
     jmp     .out
 .fail:
@@ -3895,8 +3952,50 @@ road_wet:
     pop     rbx
     ret
 
+; road_checks(rdi ROADEDGE* road) -> eax how many of the five points of t_pct along the road stand on ground
+; above the sea outside every site's footprint (clear_of_sites): the points test_roads_stamped checks the
+; surface at
+road_checks:
+    push    rbx
+    push    r12
+    push    r13
+    push    r14
+    sub     rsp, 8
+    mov     r12, rdi
+    xor     r13d, r13d
+    xor     ebx, ebx
+.point:
+    lea     rax, [t_pct]
+    movzx   esi, byte [rax + rbx]
+    mov     rdi, r12
+    mov     edx, 100
+    call    road_point
+    mov     r14d, eax
+    mov     [rsp], edx
+    mov     edi, eax
+    mov     esi, edx
+    call    gen_height
+    cmp     eax, SEA_LEVEL
+    jle     .next                       ; under water: no road
+    mov     edi, r14d
+    mov     esi, [rsp]
+    call    clear_of_sites
+    add     r13d, eax
+.next:
+    inc     ebx
+    cmp     ebx, 5
+    jb      .point
+    mov     eax, r13d
+    add     rsp, 8
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    ret
+
 ; wet_road_in(edi sx, esi sz, rdx ROADEDGE* dst) -> eax 1 when the super-region (sx, sz) has a road with at
-; least 2 points under water (road_wet): the first one is copied to dst
+; least 2 points under water (road_wet) and at least 3 usable check points (road_checks): the first one is
+; copied to dst
 ; Frame: [rsp .. +72) roads_edges' output.
 wet_road_in:
     push    rbx
@@ -3914,7 +4013,12 @@ wet_road_in:
     mov     rdi, r13
     call    road_wet
     cmp     eax, 2
+    jb      .skip
+    mov     rdi, r13
+    call    road_checks
+    cmp     eax, 3
     jae     .found
+.skip:
     add     r13, ROADEDGE_size
     dec     ebx
     jmp     .edge
@@ -3934,10 +4038,12 @@ wet_road_in:
     pop     rbx
     ret
 
-; first_road(rdi ROADEDGE* dst) -> eax 1 when roads_edges gives a road that crosses water (wet_road_in) over the
-; super-regions (0, 0), (-1, 0), (0, -1), (-1, -1) in that order, else over sx, sz -3 .. 3 in rows of constant
-; sz: the first one is copied to dst; 0 when there is none. The roads tests need a road with water on it: the
-; sea stays over the floor where a road crosses it.
+; first_road(rdi ROADEDGE* dst) -> eax 1 when roads_edges gives a road that crosses water and has 3 usable
+; check points (wet_road_in) over the super-regions (0, 0), (-1, 0), (0, -1), (-1, -1) in that order, else
+; over sx, sz -3 .. 3 in rows of constant sz: the first one is copied to dst; 0 when there is none. The roads
+; tests need a road with water on it: the sea stays over the floor where a road crosses it; and, of the five
+; points whose surface test_roads_stamped checks, 3 above the sea and clear of every site (a long road over a
+; sea or through a village has none).
 first_road:
     push    rbx
     push    r12
@@ -4793,8 +4899,9 @@ check_patrol_classes:
 ; player 30, 47, 97 or 100 blocks from it; 60 blocks away patrol_consider puts three ROLE_PATROL Bandits there
 ; (ARCHER, BERSERKER, BRUTE) side by side across the road on the stone, with the road's key, heading for B
 ; with A as their home; while they live, or for 36000 steps after a removal, it adds none, then it adds
-; them again. On seed 42's first road that crosses water, with the world origin moved onto it, structures_step does the same
-; for the road's real patrol in Survival and in Creative.
+; them again. On seed 42's first road that crosses water and has 3 usable check points (first_road: from the Bandits camp
+; (-4458, -3799) to (-4003, -3562)), with the world origin moved onto it, structures_step does the same for the road's
+; real patrol in Survival and in Creative.
 ; Frame: [rsp .. +24) the road, [rsp+24] patrol_point's out[3], [rsp+36] saved game_time, [rsp+40] game_mode,
 ; [rsp+44] difficulty, [rsp+48] player x, y, z.
 test_patrol_spawns_on_road:
@@ -4962,27 +5069,27 @@ test_patrol_spawns_on_road:
     mov     edi, 42
     call    worldgen_set_seed
     call    world_clear
-    mov     dword [world_origin_x], 5888
-    mov     dword [world_origin_z], -3840
-    mov     edi, 379                    ; the column of its first end: absolute chunk (379, -236)
-    mov     esi, -236
+    mov     dword [world_origin_x], -4640
+    mov     dword [world_origin_z], -3872
+    mov     edi, -279                   ; the column of its first end: absolute chunk (-279, -238)
+    mov     esi, -238
     call    claim_lit
-    mov     edi, 184                    ; stone under its first end (6072, -3764), local (184, 76)
+    mov     edi, 182                    ; stone under its first end (-4458, -3799), local (182, 73)
     mov     esi, 10
-    mov     edx, 76
+    mov     edx, 73
     mov     ecx, STONE
     call    world_set
     lea     rdi, [rsp]
     call    first_road
     test    eax, eax
     jz      .fail
-    cmp     dword [rsp + ROADEDGE.ax], 6072
+    cmp     dword [rsp + ROADEDGE.ax], -4458
     jne     .fail
-    cmp     dword [rsp + ROADEDGE.az], -3764
+    cmp     dword [rsp + ROADEDGE.az], -3799
     jne     .fail
     mov     r14d, [rsp + ROADEDGE.key]
     mov     dword [game_time], 0        ; at step 0 the patrol stands on the first end
-    PLAYER_AT 124.5, 76.5               ; 60 blocks west of it
+    PLAYER_AT 122.5, 73.5               ; 60 blocks west of it
     mov     r12d, 2
 .mode:
     mov     edi, 60
@@ -5037,7 +5144,7 @@ test_patrol_spawns_on_road:
     ret
 
 ; check_real_patrol(edi key) -> eax 0 when every live folk is a ROLE_PATROL of the Bandits with that road key
-; heading for the second camp, (-755.5, -661.5) local, with the first, (184.5, 76.5), as its home, its feet on
+; heading for the second camp, (637.5, 310.5) local, with the first, (182.5, 73.5), as its home, its feet on
 ; y 11; and the classes are one ARCHER, one BERSERKER and one BRUTE (leaf)
 check_real_patrol:
     xor     r8d, r8d                    ; archers
@@ -5061,19 +5168,19 @@ check_real_patrol:
     jne     .bad
     jp      .bad
     movss   xmm0, [rax + MOB.dest_x]
-    ucomiss xmm0, [k_m755_5]
+    ucomiss xmm0, [k_637_5]
     jne     .bad
     jp      .bad
     movss   xmm0, [rax + MOB.dest_z]
-    ucomiss xmm0, [k_m661_5]
+    ucomiss xmm0, [k_310_5]
     jne     .bad
     jp      .bad
     movss   xmm0, [rax + MOB.home_x]
-    ucomiss xmm0, [k_184_5]
+    ucomiss xmm0, [k_182_5]
     jne     .bad
     jp      .bad
     movss   xmm0, [rax + MOB.home_z]
-    ucomiss xmm0, [k_76_5]
+    ucomiss xmm0, [k_73_5]
     jne     .bad
     jp      .bad
     movzx   edx, byte [rax + MOB.fclass]

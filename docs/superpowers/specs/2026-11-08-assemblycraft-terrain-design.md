@@ -275,7 +275,7 @@ gcc -O1 -no-pie -pthread -o cal cal.c $(ls build/*.o | grep -v '/main.o') -lglfw
   |---|---|
   | villagers | plains, forest, birch |
   | bandits | forest, mountains, savanna |
-  | cult | swamp |
+  | cult | swamp, taiga (swamp alone until 0.15: 4 cult camps in 100 super-regions of seed 42, now 60) |
   | beastfolk | snow, taiga, mountains |
   | stonekin | mountains |
 

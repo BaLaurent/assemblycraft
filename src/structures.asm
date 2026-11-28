@@ -134,7 +134,7 @@ foot_box:
 camp_homes:
     dd (1 << BIOME_PLAINS) | (1 << BIOME_FOREST) | (1 << BIOME_BIRCH)        ; villagers
     dd (1 << BIOME_FOREST) | (1 << BIOME_MOUNTAINS) | (1 << BIOME_SAVANNA)   ; bandits
-    dd (1 << BIOME_SWAMP)                                                    ; cult
+    dd (1 << BIOME_SWAMP) | (1 << BIOME_TAIGA)                               ; cult
     dd (1 << BIOME_SNOW) | (1 << BIOME_TAIGA) | (1 << BIOME_MOUNTAINS)       ; beastfolk
     dd (1 << BIOME_MOUNTAINS)                                                ; stonekin
 
@@ -735,7 +735,7 @@ tunnel_ok:
     ret
 
 ; dungeon_try(edi arx, esi arz, edx k, rcx out3) -> eax 1 when candidate k (x, z 80 .. 431 into the
-; region) lies in a land biome (not OCEAN or RIVER), the ground at (0, 0), (14, 0) and (14, 14)
+; region) lies in a land biome (not OCEAN, RIVER or SHORE), the ground at (0, 0), (14, 0) and (14, 14)
 ; reaches 12 above the floor y = clamp(ground - 24, 20, 80) and its stair tunnel comes out above the
 ; sea (tunnel_ok); out3 = x, floor y, z.
 ; Frame: [rsp] z, [rsp+4] floor, [rsp+8] key, [rsp+12] the height the corners must reach.
@@ -771,6 +771,8 @@ dungeon_try:
     cmp     eax, BIOME_OCEAN
     je      .no
     cmp     eax, BIOME_RIVER
+    je      .no
+    cmp     eax, BIOME_SHORE
     je      .no
     mov     edi, ebx
     mov     esi, [rsp]
@@ -824,7 +826,7 @@ dungeon_try:
     ret
 
 ; crypt_try(edi arx, esi arz, edx k, rcx out3) -> eax 1 when candidate k (x, z 80 .. 431 into the
-; region) lies in a land biome (not OCEAN or RIVER), has ground reaching 14 above the floor y =
+; region) lies in a land biome (not OCEAN, RIVER or SHORE), has ground reaching 14 above the floor y =
 ; clamp(ground - 30, 15, 70) at its centre and at (+-8, +-8) and its stair tunnel comes out above
 ; the sea (tunnel_ok); out3 = x, floor y, z.
 ; Frame: [rsp] z, [rsp+4] floor, [rsp+8] key, [rsp+12] the height the ground must reach.
@@ -860,6 +862,8 @@ crypt_try:
     cmp     eax, BIOME_OCEAN
     je      .no
     cmp     eax, BIOME_RIVER
+    je      .no
+    cmp     eax, BIOME_SHORE
     je      .no
     mov     edi, ebx
     mov     esi, [rsp]

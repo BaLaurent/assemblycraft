@@ -5,7 +5,8 @@
 ; affixes: elemental parts in their blows, vampiric healing, speed, a juggernaut's stability.
 ; Mobs live in LOCAL coordinates: mobs_shift follows the origin, mobs_remove_box drops the mobs of
 ; a column that unloads, and a mob whose column is not ready stands frozen. Land mobs steer clear
-; of water and lava and, once in a liquid, hold jump and float (in lava they burn too).
+; of water, lava and drops of 3 blocks or more and, once in a liquid, hold jump and float (in lava
+; they burn too).
 ; A MOB starts with its BODY (MOB.body = 0), so a mob pointer is also a body pointer.
 %include "common.inc"
 default rel
@@ -19,6 +20,7 @@ global make_elite, mob_scale, mob_blow, mob_blow_raw, mob_melee_hit, mob_arrow_f
 global knock_player, mob_reel, mob_stunned_text, folk_strike_mob, mob_coins, mob_drop, spawn_near_player, mobs_spawn_tick
 global mob_spawn_level, mob_tgt_slot, mob_tgt_body, mob_affix_status, mob_set_stun, mob_set_mark
 global mob_launch, mob_replica_init
+global mob_water_ahead
 
 extern body_init, body_step, body_in_liquid, body_intersects_block, player
 extern rng_next, sincos_deg, atan2_deg
@@ -39,6 +41,7 @@ extern folk_ai, folk_hostile, folk_class_health, folk_base_speed, folk_is_fighte
 extern folk_on_player_hit, folk_on_death, folk_drops, folk_scare, folk_travel_tick
 extern events_step
 extern status_apply
+extern status_apply_env
 extern nm_ready_count, nm_centre, net_role, net_self, net_hit_peer, net_applying
 extern net_nearest_target, net_nearest_dist2, net_mob_hit_player, net_mob_damage_out, net_kill_credit
 extern net_stream_centres, net_event_out, net_mobfx_out, stream_rdist, structures_boss_reward
@@ -173,9 +176,9 @@ c_vol_die:  dd 0.9
 c_glide:    dd -3.0                     ; slowest a chicken falls, blocks/s
 c_load_xz:  dd 65536.0                  ; a saved mob lies within this many blocks of the origin...
 c_load_y:   dd 256.0                    ; ...and below this height
-c_water_dx: dd 0.7                      ; how far ahead a mob looks for water or lava
-c_turn:     dd 180.0                    ; a mob that meets water or lava turns about
-c_lava_burn: dd 24.0                    ; STS_BURN magnitude of a mob in lava (status_apply: a tick of 2 per 30 steps)
+c_water_dx: dd 0.7                      ; how far ahead a mob looks for water, lava or a drop
+c_turn:     dd 180.0                    ; a mob that meets water, lava or a drop turns about
+c_lava_burn: dd 24.0                    ; STS_BURN magnitude of a mob in lava (status_apply_env: a tick of 2 per 30 steps)
 k_abs:      dd 0x7FFFFFFF               ; |x| mask (loaded with movss: andps needs a register here)
 c_one:      dd 1.0
 ; creeper
@@ -956,11 +959,12 @@ mob_ai:
     pop     rbp
     ret
 
-; mob_lava_burn(rdi mob): the mob stands in lava. It catches fire (status_apply, STS_BURN, magnitude 24:
-; 3 s of burn, a tick of 2 every 30 steps, renewed while it stays) and on every LAVA_PERIOD-th step of
-; game_time takes a strike of LAVA_STRIKE health (mob_strike lands inside the hurt window, with no
-; knockback). A mob the strike kills is gone (MOB.type = MOB_NONE, its loot dropped): look at the type again.
-; Its burn is flagged FF_FOLKDOT: the player gets no XP and no standing change for a mob the lava kills.
+; mob_lava_burn(rdi mob): the mob stands in lava. It catches fire (status_apply_env, STS_BURN, magnitude 24:
+; 3 s of burn, a tick of 2 every 30 steps whoever the local player is, renewed while it stays) and on every
+; LAVA_PERIOD-th step of game_time takes a strike of LAVA_STRIKE health (mob_strike lands inside the hurt
+; window, with no knockback). A mob the strike kills is gone (MOB.type = MOB_NONE, its loot dropped): look at
+; the type again. Its burn is flagged FF_FOLKDOT: the player gets no XP and no standing change for a mob the
+; lava kills.
 ; r12d = the mob's slot
 mob_lava_burn:
     push    rbp
@@ -972,7 +976,7 @@ mob_lava_burn:
     mov     edi, eax
     mov     esi, STS_BURN
     movss   xmm0, [c_lava_burn]
-    call    status_apply
+    call    status_apply_env
     imul    eax, r12d, MOB_size
     lea     rcx, [mobs]
     or      byte [rcx + rax + MOB.fflags], FF_FOLKDOT
@@ -993,9 +997,11 @@ mob_lava_burn:
     pop     rbp
     ret
 
-; mob_water_ahead(rdi mob) -> eax 1 when WATER or LAVA lies 0.7 blocks ahead of the mob along its heading
-; (behind it when it backs away: input.fwd < 0), in the cell of its feet or in the cell below that
-; rbx = mob, r12d, r13d, r14d = x, z and feet y of the cell looked at
+; mob_water_ahead(rdi mob) -> eax 1 when the mob must not walk on 0.7 blocks along its heading (behind it
+; when it backs away: input.fwd < 0): WATER or LAVA lies in the cell of its feet there, or the first cell of
+; the three below that which is not AIR is WATER or LAVA, or all three are AIR (a drop of 3 or more). A floor
+; one or two cells down is a step, not a hazard.
+; rbx = cells still to look at below, r12d, r13d, r14d = x, z and the y of the cell looked at
 mob_water_ahead:
     push    rbp
     mov     rbp, rsp
@@ -1023,23 +1029,31 @@ mob_water_ahead:
     mov     edi, r12d
     mov     esi, r14d
     mov     edx, r13d
-    call    world_get
+    call    world_get                   ; the cell of the feet
     cmp     eax, WATER
     je      .yes
     cmp     eax, LAVA
     je      .yes
+    mov     ebx, 3                      ; then the three cells below it: the first that is not AIR decides
+.down:
+    dec     r14d
     mov     edi, r12d
-    lea     esi, [r14 - 1]
+    mov     esi, r14d
     mov     edx, r13d
     call    world_get
     cmp     eax, WATER
     je      .yes
     cmp     eax, LAVA
     je      .yes
-    xor     eax, eax
-    jmp     .ret
-.yes:
+    test    eax, eax
+    jnz     .no                         ; ground, or a plant growing on it
+    dec     ebx
+    jnz     .down
+.yes:                                   ; (three AIR cells fall through to here: a drop)
     mov     eax, 1
+    jmp     .ret
+.no:
+    xor     eax, eax
 .ret:
     pop     r14
     pop     r13
