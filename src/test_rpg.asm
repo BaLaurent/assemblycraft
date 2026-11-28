@@ -16,7 +16,7 @@ extern drops, drops_clear
 extern surv, survival_reset, surv_max_health
 extern combat_reset, combat_mana, combat_stamina
 extern banner_text
-extern rpg_state, rpg_ext, rpg_stats, rpg_keystones, rpg_reset, rpg_migrated, rpg_begin, rpg_prepared, rpg_prepare_set
+extern rpg_state, rpg_ext, rpg_stats, rpg_keystones, rpg_reset, rpg_begin, rpg_prepared, rpg_prepare_set
 extern rpg_level, rpg_points, rpg_xp_need, rpg_add_xp, rpg_can_spend, rpg_spend, rpg_rank
 extern rpg_stat, rpg_recompute, rpg_clamp_stats, rpg_ability_tile, rpg_path_tile
 extern rpg_web_node, rpg_web_linked, web_edges, web_edge_count
@@ -312,8 +312,6 @@ s_spellslinger: db "Spellslinger", 0
 s_sharpshooter: db "Sharpshooter", 0
 s_gunslinger: db "Gunslinger", 0
 s_migrated_mk: db "New Marksman path: skill points refunded", 0
-s_begin_a:  db "Open your grimoire (", 0
-s_begin_b:  db ") to choose a path", 0
 s_deepmind: db "Deep Mind", 0
 s_phase_rune: db "Phase Rune", 0
 
@@ -422,48 +420,6 @@ bytes_sum:
     dec     esi
     jmp     .l
 .done:
-    ret
-
-; banner_begin_ok() -> eax 0 when the banner reads "Open your grimoire (<a key name>) to choose a
-; path"
-banner_begin_ok:
-    lea     rdi, [banner_text]
-    lea     rsi, [s_begin_a]
-.pre:
-    movzx   eax, byte [rsi]
-    test    eax, eax
-    jz      .pre_done
-    cmp     al, [rdi]
-    jne     .bad
-    inc     rdi
-    inc     rsi
-    jmp     .pre
-.pre_done:
-    mov     r8, rdi                         ; the key name starts here
-.scan:
-    cmp     byte [rdi], 0
-    je      .end
-    inc     rdi
-    jmp     .scan
-.end:
-    lea     rdi, [rdi - 18]                 ; the 18 characters of ") to choose a path"
-    cmp     rdi, r8
-    jbe     .bad                            ; no key name in between
-    lea     rsi, [s_begin_b]
-.suf:
-    movzx   eax, byte [rsi]
-    test    eax, eax
-    jz      .ok
-    cmp     al, [rdi]
-    jne     .bad
-    inc     rdi
-    inc     rsi
-    jmp     .suf
-.ok:
-    xor     eax, eax
-    ret
-.bad:
-    mov     eax, 1
     ret
 
 ; web_row_ok(rdi row of exp_web) -> eax 0 when rpg_web_node of the row's node has exactly the row's
@@ -937,7 +893,6 @@ cleanup:
     push    rbp
     mov     rbp, rsp
     call    reset_all
-    mov     byte [rpg_migrated], 0
     lea     rdi, [HDR]
     mov     ecx, RPGSAVE_size
     xor     eax, eax
@@ -2757,7 +2712,6 @@ test_rpg_save_load_validates:
     mov     byte [HDRX + RPGEXT.kits], 0x55         ; whatever the old record held
     mov     byte [HDRX + RPGEXT.bar], 6
     HW      4, 1
-    mov     byte [rpg_migrated], 0
     mov     byte [banner_text], 0
     call    hdr_load
     CALL0   rpg_level, 12
@@ -2775,13 +2729,10 @@ test_rpg_save_load_validates:
     EXPECT_B rpg_ext + RPGEXT.version, RPGX_VERSION
     CALL0   rpg_points, 12
     CALL1   rpg_stat, STAT_MAX_MANA, 10             ; no path, 5 Intelligence: the stats were rebuilt
-    cmp     byte [rpg_migrated], 0
-    je      .fail
     BANNER_IS s_migrated
-    ; rpg_begin keeps the refund banner and clears the flag; the kits counted as given are not given
+    ; rpg_begin keeps the refund banner; the kits counted as given are not given
     call    rpg_begin
     BANNER_IS s_migrated
-    EXPECT_B rpg_migrated, 0
     HAVE    COOKED_PORKCHOP, 0
     HAVE    STAFF, 0
     ; it is saved as the current version, and a second load keeps it without a word
@@ -2792,7 +2743,6 @@ test_rpg_save_load_validates:
     call    hdr_load
     CALL1   rpg_attr, ATTR_INT, 5
     EXPECT_B banner_text, 0
-    EXPECT_B rpg_migrated, 0
     ; version 0 as well, and it loses its attribute points
     mov     edi, 4                          ; legacy class: Rogue
     mov     esi, 12
@@ -2838,7 +2788,6 @@ test_rpg_save_load_validates:
     HW      0, 1                            ; the old path of the Warrior ...
     HW      4, 1                            ; ... and its first node
     mov     byte [HDRX + RPGEXT.bar], 1     ; Charge on the bar
-    mov     byte [rpg_migrated], 0
     mov     byte [banner_text], 0
     call    hdr_load
     EXPECT_B rpg_ext + RPGEXT.version, RPGX_VERSION
@@ -2847,13 +2796,10 @@ test_rpg_save_load_validates:
     EXPECT_ZERO_WEB
     EXPECT_D R_BAR, 0
     CALL0   rpg_points, 2
-    cmp     byte [rpg_migrated], 0
-    je      .fail
     BANNER_IS s_migrated_mk
     ; rpg_begin keeps that banner and gives no kit the header counts as given
     call    rpg_begin
     BANNER_IS s_migrated_mk
-    EXPECT_B rpg_migrated, 0
     HAVE    COOKED_PORKCHOP, 0
     HAVE    IRON_SWORD, 0
     ; the Marksman's kit was not given yet: it comes with its path, once
@@ -2870,29 +2816,16 @@ test_rpg_save_load_validates:
     CALL1   rpg_rank, ARCH_MARKSMAN - 1, 1
     CALL1   rpg_attr, ATTR_STR, 3
     EXPECT_B banner_text, 0
-    EXPECT_B rpg_migrated, 0
 
-    ; --- rpg_begin: the common kit once, the grimoire hint while no point is spent
+    ; --- rpg_begin: the common kit once, and no banner (the first steps' note points the way)
     call    reset_all
-    mov     byte [rpg_migrated], 0
     mov     byte [banner_text], 0
     call    rpg_begin
     HAVE    COOKED_PORKCHOP, 4
     EXPECT_B R_KITS, KIT_COMMON_BIT
-    call    banner_begin_ok
-    test    eax, eax
-    jnz     .fail
-    mov     byte [banner_text], 0
+    EXPECT_B banner_text, 0
     call    rpg_begin
     HAVE    COOKED_PORKCHOP, 4                      ; given once
-    call    banner_begin_ok                         ; and the hint comes again
-    test    eax, eax
-    jnz     .fail
-    mov     byte [R_WEB], 1                         ; a path taken: no hint
-    mov     byte [banner_text], 0
-    call    rpg_begin
-    EXPECT_B banner_text, 0
-    HAVE    COOKED_PORKCHOP, 4
     TEST_END
 
 ; test_rpg_v3_bar_remap: a header of version 3 (twenty abilities, the Mage's four at ids 4..7) keeps its

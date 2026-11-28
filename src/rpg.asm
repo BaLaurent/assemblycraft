@@ -18,7 +18,7 @@
 %include "common.inc"
 default rel
 
-global rpg_state, rpg_ext, rpg_stats, rpg_keystones, rpg_migrated
+global rpg_state, rpg_ext, rpg_stats, rpg_keystones
 global rpg_reset, rpg_level, rpg_points, rpg_xp_need, rpg_add_xp, rpg_begin
 global rpg_rank, rpg_can_spend, rpg_spend, rpg_stat, rpg_recompute, rpg_clamp_stats
 global rpg_attr, rpg_attr_points, rpg_spend_attr, rpg_attr_info, rpg_attr_desc
@@ -36,8 +36,8 @@ global rpg_tick
 extern surv, surv_max_health, combat_mana, combat_stamina, combat_refill, combat_heal
 extern inv, inv_add, inv_count, inv_remove_one, drops_spawn, player
 extern audio_play, hud_banner, fx_burst, quests_on_kill
-extern str_append, str_copy, i32_to_str, key_name, settings, game_mode
-extern gear_add_stats, faction_path_chosen
+extern str_append, str_copy, i32_to_str, game_mode
+extern gear_add_stats, faction_path_chosen, intro_skip_done, intro_on_path_chosen
 
 ; strings of the tables below live in their own read-only section so the records stay contiguous
 section .rodata.str progbits alloc noexec nowrite align=1
@@ -56,8 +56,6 @@ s_respec:    db "Skills and attributes reset", 0
 s_migrated:  db "Classes became one grimoire: skill points refunded", 0
 s_migrated_mk: db "New Marksman path: skill points refunded", 0
 s_rune_learned: db "Rune learned: ", 0
-s_begin_a:   db "Open your grimoire (", 0
-s_begin_b:   db ") to choose a path", 0
 
 ; base stats (row 0: the classless character; rows 1..5: what the path node of that archetype
 ; stands for, rpg_recompute adds row a minus row 0 for a ranked path), in stat-id order:
@@ -589,7 +587,6 @@ rpg_stats:  resd NUM_STATS
 rpg_keystones: resd 1                   ; bit ks (KS_*) set while that keystone is taken
 banner:     resb 16                     ; "Level 50!"
 web_scratch: resb WEB_MAX               ; web_valid: 1 per ranked node joined to a ranked path
-rpg_migrated: resb 1                    ; rpg_load refunded the web this session (rpg_begin keeps the banner)
 alignb 4
 play_steps: resd 1                      ; rpg_tick: simulation steps toward the next second of play
 alignb 2
@@ -1556,46 +1553,19 @@ give_kit:
     ret
 
 ; rpg_begin(): a character enters the world (app enter_world). The common starting kit is given once
-; (KIT_COMMON_BIT of RPGEXT.kits). While no skill point is spent a banner points at the grimoire,
-; "Open your grimoire (<key>) to choose a path"; a world rpg_load just refunded keeps its refund
-; banner instead (rpg_migrated is cleared here).
-; frame: [rsp] the banner text (80)
+; (KIT_COMMON_BIT of RPGEXT.kits), and the first-steps objectives the character already meets are
+; passed (intro_skip_done; the first steps' note points the way, no banner here: a refund banner of
+; rpg_load stays up)
 rpg_begin:
-    push    rbp
-    mov     rbp, rsp
-    push    rbx
-    sub     rsp, 88
+    sub     rsp, 8
     test    byte [rpg_ext + RPGEXT.kits], KIT_COMMON_BIT
     jnz     .kit_done
     or      byte [rpg_ext + RPGEXT.kits], KIT_COMMON_BIT
     lea     rdi, [kit_common]
     call    give_kit
 .kit_done:
-    cmp     byte [rpg_migrated], 0
-    jne     .migrated
-    call    web_ranks_total
-    test    eax, eax
-    jnz     .ret
-    mov     rdi, rsp
-    lea     rsi, [s_begin_a]
-    call    str_append
-    mov     edi, [settings + SETTINGS.keys + 4*BIND_SKILLS]
-    mov     rsi, rax
-    call    key_name
-    mov     rdi, rax
-    lea     rsi, [s_begin_b]
-    call    str_append
-    mov     byte [rax], 0
-    mov     rdi, rsp
-    mov     esi, RGBA(255, 215, 60, 255)
-    call    hud_banner
-    jmp     .ret
-.migrated:
-    mov     byte [rpg_migrated], 0
-.ret:
-    add     rsp, 88
-    pop     rbx
-    pop     rbp
+    call    intro_skip_done
+    add     rsp, 8
     ret
 
 ; rpg_add_xp(edi amount): the amount, raised by XP_BONUS percent (integer), goes into the current
@@ -1771,6 +1741,7 @@ rpg_spend:
     jne     .taught
     movzx   edi, byte [r12 + WEBNODE.stat]
     call    faction_path_chosen         ; the first path in a world sets the starting standings
+    call    intro_on_path_chosen
     movzx   ecx, byte [r12 + WEBNODE.stat]
     dec     ecx                         ; archetype - 1
     mov     r13d, -1                    ; the Mage's path teaches no ability
@@ -2208,15 +2179,10 @@ web_valid:
 
 %define LEGACY_CLASSES 4                ; the classes of a 0.10.1 save (RPGSAVE.legacy_class 1..4); not the paths of the web
 
-; refund_banner(rdi text): the web was handed back by rpg_load: say so with the zstr, and keep
-; rpg_begin from replacing the banner
+; refund_banner(rdi text): the web was handed back by rpg_load: say so with the zstr
 refund_banner:
-    sub     rsp, 8
-    mov     byte [rpg_migrated], 1
     mov     esi, RGBA(255, 215, 60, 255)
-    call    hud_banner
-    add     rsp, 8
-    ret
+    jmp     hud_banner
 
 ; rpg_load(rdi header): WORLDHDR.rpg -> rpg_state and WORLDHDR.rpgx -> rpg_ext, made consistent,
 ; then the stats. A level outside 1..50 rebuilds the character from scratch. A record of version 0

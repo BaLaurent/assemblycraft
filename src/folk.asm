@@ -19,7 +19,7 @@ extern mob_blow, mob_melee_hit, mob_arrow_flags, knock_player, mob_reel, mob_stu
 extern mob_strike, folk_strike_mob, mob_coins, spawn_near_player
 extern gear_affixes, gear_roll, gear_tier_for_level, gear_drop_from_mob, item_attack
 extern drops_spawn, arrows_spawn, audio_play_at, fx_burst, status_apply
-extern player, raycast, rng_next, sky_is_night
+extern player, raycast, rng_next, sky_is_night, intro_on_leader_talk
 extern game_mode, game_time, settings, surv, combat_hit_flags, combat_stealth_t
 extern hud_banner, str_append
 extern faction_standing, faction_tier, faction_add, faction_on_kill, faction_enemies, faction_hostile
@@ -2001,6 +2001,7 @@ folk_interact:
     test    eax, eax
     js      .leader_no
     mov     [screen_faction], r12d      ; the dialog's ribbon and the leader page read it
+    call    intro_on_leader_talk        ; a leader who speaks ends the first steps
     mov     eax, ST_LEADER
     test    r12d, r12d
     jnz     .ret

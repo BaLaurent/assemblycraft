@@ -78,6 +78,7 @@ extern test_folk_spawn_and_weapons, test_folk_targets_and_standing, test_folk_ri
 extern test_folk_kill_reputation_and_drops, test_folk_projectiles, test_folk_interact_gates
 extern test_folk_travellers, test_camp_built_with_slots, test_camp_npcs_recreated
 extern test_roads_stamped, test_patrol_spawns_on_road, test_faction_save_load, test_home_scan
+extern test_intro_steps, test_intro_skips, test_intro_inactive, test_rpg_load_v4_intro
 extern test_shrine_and_folk_dispatch, test_shrine_block_tables
 extern test_terrain_blocks_tables, test_mesher_lava
 extern test_biome_ladder
@@ -341,6 +342,10 @@ tests:
     TEST roads_stamped
     TEST patrol_spawns_on_road
     TEST home_scan
+    TEST intro_steps
+    TEST intro_skips
+    TEST intro_inactive
+    TEST rpg_load_v4_intro
     TEST faction_save_load
     TEST shrine_and_folk_dispatch
     TEST shrine_block_tables
@@ -688,6 +693,10 @@ section .rodata
     TESTNAME roads_stamped
     TESTNAME patrol_spawns_on_road
     TESTNAME home_scan
+    TESTNAME intro_steps
+    TESTNAME intro_skips
+    TESTNAME intro_inactive
+    TESTNAME rpg_load_v4_intro
     TESTNAME faction_save_load
     TESTNAME shrine_and_folk_dispatch
     TESTNAME shrine_block_tables

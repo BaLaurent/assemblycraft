@@ -22,7 +22,7 @@ extern item_max_stack, item_tool, item_tier, item_durability, item_attack, item_
 extern item_burn, item_smelt, item_armor_slot, item_armor_points
 extern block_hardness, block_tool, block_harvest_level, block_drop
 extern audio_play, drops_toss, gun_index
-extern rpg_level, rpg_rank
+extern rpg_level, rpg_rank, intro_on_crafted
 
 %define CURSOR_COUNT (INVENTORY.cursor + 1)
 %define RESULT_COUNT (INVENTORY.result + 1)
@@ -675,10 +675,13 @@ craft_fit:
     pop     rbp
     ret
 
-; craft_consume() - removes 1 from every non-empty active grid cell, then craft_update
+; craft_consume() - the result is taken: it counts toward the first steps (intro_on_crafted), then 1
+; is removed from every non-empty active grid cell, then craft_update
 craft_consume:
     push    rbp
     mov     rbp, rsp
+    movzx   edi, byte [inv + INVENTORY.result]
+    call    intro_on_crafted
     lea     rsi, [inv]
     mov     r8d, [craft_size]
     xor     eax, eax

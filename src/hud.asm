@@ -38,6 +38,8 @@ extern rpg_state, rpg_level, rpg_xp_need, rpg_stat, rpg_bar_ability, rpg_keyston
 extern rpg_title, rpg_ability_info, rpg_ability_tile, quests_current, quests_progress
 extern combat_mana, combat_stamina, combat_max_mana, combat_max_stamina, combat_stealth_t
 extern abilities_cd, abilities_cd_total, structures_nearest
+extern intro_active, intro_home_faction, intro_title, intro_goal
+extern home_scan_reset, home_scan_step, home_scan_result, world_header
 extern rpg_runes, spells_held, spells_armed, spells_preview
 extern spells_prepared, combat_can_pay, spells_empty_slot, rpg_prepared, str_len
 extern game_heavy_s, combat_burn_t, combat_chill_t, combat_poison_t
@@ -132,6 +134,9 @@ s_ammo_l:   db "  [", 0
 s_ammo_r:   db "]", 0
 s_ammo_inf: db "  [inf]", 0
 s_quest:    db "Quest: ", 0
+s_bounty:   db "Bounty: ", 0
+s_first_steps: db "First steps: ", 0
+s_king_returned: db "The Fallen King has returned", 0
 s_metres:   db "m", 0
 s_boss:     db "The Fallen King", 0
 s_help:     db " - Help!", 0            ; a folk that offers an event
@@ -207,6 +212,7 @@ banner_rgba: resd 1
 banner_text: resb 64
 dbg_buf:    resb 128
 quest_buf:  resb 128
+title_buf:  resb 64                     ; the first steps' objective, for the quest note
 plate_buf:  resb 48                     ; a folk's name plate text
 event_buf:  resb 160                    ; the event note: line one, NUL, line two
 
@@ -2547,11 +2553,15 @@ hud_heading_dist:
     pop     rbx
     ret
 
-; hud_quest(edi y) -> eax the y under its note (y + 30 when it drew one, else y): the accepted quest on a pinned
-; paper note at (4, y): "Quest: <title>" and under it "p/c"; for the dungeon and boss quests also the compass
-; heading and distance to the nearest site left to clear (hud_heading_dist), "p/c  NE 120m"
-; rbx = QUESTINFO*, r12 = write cursor into quest_buf, r13d = y, r14d = the width of line one;
-; [rsp+8] line two (the second string in quest_buf)
+; hud_quest(edi y) -> eax the y under its note (y + 30 when it drew one, else y): what the player is
+; after, on a pinned paper note at (4, y), from the first source that has something:
+;  1. the first steps (intro_active): "First steps: <title>", the logs "p/c", and for the last one the
+;     heading and distance to the home the home scan found (home_scan_*, one region planned a frame);
+;  2. the accepted quest, or bounty after the chain: "Quest: <title>" / "Bounty: <title>" over "p/c",
+;     for the dungeon and boss quests with the heading to the nearest site left to clear;
+;  3. the King's tribute paid (WF_BOSS_ARMED): "Quest: The Fallen King has returned" and the heading
+;     to the nearest crypt.
+; rbx = QUESTINFO*; frame: [rsp] dx, [rsp+4] dz, [rsp+8] heading wanted, [rsp+12] fallback
 hud_quest:
     push    rbp
     mov     rbp, rsp
@@ -2561,54 +2571,163 @@ hud_quest:
     push    r14
     sub     rsp, 16
     mov     r13d, edi
+    mov     dword [rsp + 8], 0
+    mov     dword [rsp + 12], 0
+    call    intro_active
+    test    eax, eax
+    jz      .chain
+    cmp     byte [rpg_state + RPGSAVE.intro], INTRO_LEADER
+    jne     .intro_title
+    call    intro_home_faction
+    mov     edi, eax
+    call    home_scan_reset
+    call    home_scan_step
+    call    home_scan_result
+    mov     [rsp + 8], eax
+    mov     [rsp + 12], edx
+    movss   [rsp], xmm0
+    movss   [rsp + 4], xmm1
+.intro_title:
+    lea     rdi, [title_buf]
+    mov     esi, [rsp + 12]
+    call    intro_title
+    call    intro_goal
+    mov     ecx, eax
+    lea     rdi, [s_first_steps]
+    jmp     .note
+.chain:
     cmp     byte [rpg_state + RPGSAVE.quest_state], 1
-    jne     .ret
+    jne     .armed
     call    quests_current
     test    rax, rax
-    jz      .ret
+    jz      .armed
     mov     rbx, rax
-    lea     rdi, [quest_buf]
-    lea     rsi, [s_quest]
-    call    str_append
-    mov     rdi, rax
-    mov     rsi, [rbx + QUESTINFO.title]
-    call    str_append
-    mov     byte [rax], 0               ; line one is done: "Quest: <title>"
-    lea     r12, [rax + 1]              ; line two goes after its NUL
-    mov     [rsp + 8], r12
-    call    quests_progress
-    mov     ecx, [rbx + QUESTINFO.count]
-    cmp     eax, ecx
-    cmova   eax, ecx                    ; never past the goal
-    mov     edi, eax
-    mov     rsi, r12
-    call    i32_to_str
-    mov     rdi, rax
-    lea     rsi, [s_slash]
-    call    str_append
-    mov     edi, [rbx + QUESTINFO.count]
-    mov     rsi, rax
-    call    i32_to_str
-    mov     r12, rax
     mov     eax, [rbx + QUESTINFO.type]
     mov     edi, SITE_DUNGEON
     cmp     eax, Q_CLEAR
     je      .site
     mov     edi, SITE_CRYPT
     cmp     eax, Q_BOSS
-    jne     .draw
+    jne     .progress
 .site:
     mov     esi, 1
     call    structures_nearest
+    call    site_offset
+    mov     [rsp + 8], eax
+    movss   [rsp], xmm0
+    movss   [rsp + 4], xmm1
+.progress:
+    call    quests_progress
+    mov     edx, eax
+    mov     ecx, [rbx + QUESTINFO.count]
+    mov     rsi, [rbx + QUESTINFO.title]
+    lea     rdi, [s_quest]
+    lea     r8, [s_bounty]
+    cmp     byte [rpg_state + RPGSAVE.quest], NUM_QUESTS
+    cmovae  rdi, r8
+    jmp     .note_title
+.armed:
+    test    byte [world_header + WORLDHDR.world_flags], WF_BOSS_ARMED
+    jz      .ret
+    mov     edi, SITE_CRYPT
+    xor     esi, esi
+    call    structures_nearest
+    call    site_offset
+    mov     [rsp + 8], eax
+    movss   [rsp], xmm0
+    movss   [rsp + 4], xmm1
+    lea     rdi, [s_quest]
+    lea     rsi, [s_king_returned]
+    xor     edx, edx
+    xor     ecx, ecx
+    jmp     .note_title
+.note:
+    lea     rsi, [title_buf]
+.note_title:
+    mov     r8d, [rsp + 8]
+    movss   xmm0, [rsp]
+    movss   xmm1, [rsp + 4]
+    mov     r9d, r13d
+    call    quest_note
+    mov     r13d, eax
+.ret:
+    mov     eax, r13d
+    add     rsp, 16
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; site_offset(rax SITE* or 0) -> eax 1 and xmm0 dx, xmm1 dz (the site's x, z minus the player's), or
+; eax 0 for no site. Leaf.
+site_offset:
     test    rax, rax
-    jz      .draw
+    jz      .ret
     cvtsi2ss xmm0, dword [rax + SITE.x]
     subss   xmm0, [player + BODY.x]
     cvtsi2ss xmm1, dword [rax + SITE.z]
     subss   xmm1, [player + BODY.z]
+    mov     eax, 1
+.ret:
+    ret
+
+; quest_note(rdi prefix, rsi title, edx have, ecx goal, r8d heading, xmm0 dx, xmm1 dz, r9d y) -> eax
+; y + 30: the pinned paper note at (4, y): "<prefix><title>" and under it "have/goal" (have kept to
+; the goal; no count when goal is 0), then with heading set the compass heading and distance of
+; (dx, dz) (hud_heading_dist)
+; rbx = have, r12 = write cursor into quest_buf, r13d = y, r14d = goal, then the width of line one;
+; frame: [rsp] dx, [rsp+4] dz, [rsp+8] line two, [rsp+16] title, [rsp+24] heading
+quest_note:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    push    r14
+    sub     rsp, 32
+    movss   [rsp], xmm0
+    movss   [rsp + 4], xmm1
+    mov     [rsp + 16], rsi
+    mov     [rsp + 24], r8d
+    mov     ebx, edx
+    mov     r14d, ecx
+    mov     r13d, r9d
+    mov     rsi, rdi
+    lea     rdi, [quest_buf]
+    call    str_append
+    mov     rdi, rax
+    mov     rsi, [rsp + 16]
+    call    str_append
+    mov     byte [rax], 0               ; line one is done
+    lea     r12, [rax + 1]              ; line two goes after its NUL
+    mov     [rsp + 8], r12
+    test    r14d, r14d
+    jz      .heading
+    cmp     ebx, r14d
+    cmova   ebx, r14d                   ; never past the goal
+    mov     edi, ebx
+    mov     rsi, r12
+    call    i32_to_str
+    mov     rdi, rax
+    lea     rsi, [s_slash]
+    call    str_append
+    mov     edi, r14d
+    mov     rsi, rax
+    call    i32_to_str
+    mov     r12, rax
+.heading:
+    cmp     dword [rsp + 24], 0
+    je      .draw
+    movss   xmm0, [rsp]
+    movss   xmm1, [rsp + 4]
     mov     rdi, r12
     call    hud_heading_dist
     mov     r12, rax
+    test    r14d, r14d
+    jnz     .draw
+    add     qword [rsp + 8], 2          ; the heading alone: without its two leading spaces
 .draw:
     mov     byte [r12], 0
     lea     rdi, [quest_buf]
@@ -2638,10 +2757,8 @@ hud_quest:
     mov     ecx, C_INK
     mov     r8d, 1
     call    ui_text_ink
-    add     r13d, 30                    ; the note is 26 high, and 4 of gap under it
-.ret:
-    mov     eax, r13d
-    add     rsp, 16
+    lea     eax, [r13 + 30]             ; the note is 26 high, and 4 of gap under it
+    add     rsp, 32
     pop     r14
     pop     r13
     pop     r12

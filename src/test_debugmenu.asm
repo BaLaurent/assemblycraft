@@ -26,7 +26,7 @@ extern drops, drops_clear, drops_spawn
 extern inv, inv_clear, inv_add, inv_count
 extern rpg_state, rpg_reset, rpg_level, rpg_points, rpg_attr_points, rpg_rank, rpg_attr, rpg_stat
 extern rpg_spend, rpg_spend_attr, rpg_set_level, rpg_add_bonus_points, rpg_respec_free, rpg_recompute
-extern rpg_bar_ability, rpg_save, rpg_load, rpg_migrated
+extern rpg_bar_ability, rpg_save, rpg_load
 extern surv, surv_max_health, survival_reset, survival_damage, survival_dot
 extern combat_reset, combat_stamina
 extern abilities_reset, abilities_cd, abilities_cd_total, abilities_bolt_cd
@@ -1170,7 +1170,6 @@ test_debug_levels_and_points:
     call    rpg_rank
     test    eax, eax
     jnz     .fail
-    mov     byte [rpg_migrated], 0
     xor     ebx, ebx
     jmp     .done
 .fail:

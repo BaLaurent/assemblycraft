@@ -51,6 +51,7 @@ s_rune_alpha:   db "Rune Opacity: ", 0
 s_invert:       db "Invert Mouse: ", 0
 s_vsync:        db "VSync: ", 0
 s_fullscreen:   db "Fullscreen: ", 0
+s_first_steps:  db "First steps: ", 0
 
 s_peaceful:     db "Peaceful", 0
 s_easy:         db "Easy", 0
@@ -329,6 +330,7 @@ screen_settings:
     call    settings_apply
 .fs_done:
     SLIDER  slider_rune, -155, 5
+    CYCLE   s_first_steps, onoff_names, SETTINGS.first_steps, 5, 5, 2
     lea     rdi, [s_controls_btn]
     lea     esi, [r12 + 5]
     mov     edx, 36 + 24*4

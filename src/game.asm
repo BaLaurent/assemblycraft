@@ -37,6 +37,7 @@ extern gatling_step, gatling_input, planes_hum
 extern fire_clear, fire_place, fire_step, fire_shift, fire_remove_box, fire_guest_step
 extern fx_clear, fx_step, fx_shift
 extern rpg_reset, rpg_load, rpg_save, rpg_on_death, rpg_on_block_mined, rpg_rank, rpg_stat, rpg_tick
+extern intro_on_block_mined
 extern rpg_recompute, rpg_stats, rpg_keystones, status_step, rpg_learn_rune, rpg_rune_banner, item_names, hud_banner
 extern combat_reset, combat_set_guard, combat_dodge, combat_melee, combat_heavy, combat_step, combat_heal
 extern combat_speed_mult, combat_crit_roll, combat_max_mana
@@ -2227,6 +2228,8 @@ game_frame:
     jz      .no_mined_xp
     mov     edi, r12d                   ; ore XP for a real harvest
     call    rpg_on_block_mined
+    mov     edi, r12d                   ; logs count toward the first steps
+    call    intro_on_block_mined
 .no_mined_xp:
     cmp     r12d, LEAVES
     je      .leaves
