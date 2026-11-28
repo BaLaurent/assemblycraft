@@ -1952,6 +1952,12 @@ host_welcome:
     mov     [r12 + WINFO.quest_state], al
     mov     ax, [rpg_state + RPGSAVE.quest_progress]
     mov     [r12 + WINFO.quest_progress], ax
+    mov     ax, [rpg_state + RPGSAVE.bounty_n]
+    mov     [r12 + WINFO.bounty_n], ax
+    mov     al, [world_header + WORLDHDR.boss_tier]
+    mov     [r12 + WINFO.boss_tier], al
+    mov     al, [world_header + WORLDHDR.world_flags]
+    mov     [r12 + WINFO.world_flags], al
     mov     edi, ebx
     mov     esi, MT_WORLDINFO
     mov     rdx, r12

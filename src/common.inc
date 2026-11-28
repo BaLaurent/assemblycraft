@@ -1805,7 +1805,7 @@ struc VERTEX
 endstruc
 
 ; ---- multiplayer (0.11) ----------------------------------------------------------------------
-%define NET_VERSION      1
+%define NET_VERSION      2                ; 2: WORLDINFO and QUEST_SYNC carry the bounties, the King's tier, the world flags
 %define NET_MAGIC        0xAC17           ; game packet magic (u16 LE)
 %define RV_MAGIC         0xAC52           ; rendezvous packet magic (u16 LE)
 %define NET_PORT         27615            ; host UDP port, tries +0..+9
@@ -2145,12 +2145,14 @@ struc WINFO
     .champions:   resb 1
     .quest:       resb 1
     .quest_state: resb 1
-    .pad:         resb 1
+    .boss_tier:   resb 1                   ; WORLDHDR.boss_tier
     .quest_progress: resw 1
-    .pad2:        resw 1
+    .bounty_n:    resw 1                   ; RPGSAVE.bounty_n: the guest rolls the same bounty
+    .world_flags: resb 1                   ; WORLDHDR.world_flags
+    .pad:         resb 3
 endstruc
-%if WINFO_size != 84
-%error "WORLDINFO is 84 bytes"
+%if WINFO_size != 88
+%error "WORLDINFO is 88 bytes"
 %endif
 
 %define SLEEP_STEPS      120              ; steps in bed until the morning (sleep.asm; PS_ASLEEP in netsync is the same threshold)

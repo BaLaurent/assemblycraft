@@ -24,6 +24,7 @@ extern structures_dungeon_reward, structures_boss_reward
 extern events_on_ev, events_net_apply
 extern world_header, faction_add, faction_set_from_net
 extern rpg_state, quests_current, quests_accept, quests_bump, quests_settle, quests_reward, quests_refund
+extern bounty_roll
 extern drops, drops_spawn, inv_add_dmg, player
 extern explode_pvp, explode_dmg_mult, explode_base_dmg, settings
 extern time_mono_ns
@@ -910,8 +911,9 @@ nx_on_faction_add:
     add     rsp, 8
     ret
 
-; net_quest_sync_out(): the host sends every guest the quest chain's position (QUEST_SYNC: quest, state, progress)
-; frame: {quest u8, state u8, progress u16}
+; net_quest_sync_out(): the host sends every guest the quest chain's position, the bounties done, the King's tier and the
+; world flags (QUEST_SYNC)
+; frame: {quest u8, state u8, progress u16, bounty_n u16, boss_tier u8, world_flags u8}
 net_quest_sync_out:
     cmp     byte [net_role], NET_ROLE_HOST
     je      .go
@@ -924,17 +926,24 @@ net_quest_sync_out:
     mov     [rsp + 1], al
     mov     ax, [rpg_state + RPGSAVE.quest_progress]
     mov     [rsp + 2], ax
+    mov     ax, [rpg_state + RPGSAVE.bounty_n]
+    mov     [rsp + 4], ax
+    mov     al, [world_header + WORLDHDR.boss_tier]
+    mov     [rsp + 6], al
+    mov     al, [world_header + WORLDHDR.world_flags]
+    mov     [rsp + 7], al
     mov     edi, MT_QUEST_SYNC
     mov     rsi, rsp
-    mov     edx, 4
+    mov     edx, 8
     mov     ecx, 1
     call    net_out
     add     rsp, 24
     ret
 
-; nx_on_quest_sync(edi slot, esi type, rdx payload, ecx len): a guest takes over the chain's position
+; nx_on_quest_sync(edi slot, esi type, rdx payload, ecx len): a guest takes over the chain's position, the bounties done
+; (and rolls the bounty on offer), the King's tier and the world flags
 nx_on_quest_sync:
-    cmp     ecx, 4
+    cmp     ecx, 8
     jb      .ret
     cmp     byte [net_role], NET_ROLE_GUEST
     jne     .ret
@@ -943,11 +952,20 @@ nx_on_quest_sync:
     ja      .ret
     cmp     byte [rdx + 1], 1
     ja      .ret
+    cmp     byte [rdx + 6], BOSS_TIER_MAX
+    ja      .ret
     mov     [rpg_state + RPGSAVE.quest], al
     mov     al, [rdx + 1]
     mov     [rpg_state + RPGSAVE.quest_state], al
     mov     ax, [rdx + 2]
     mov     [rpg_state + RPGSAVE.quest_progress], ax
+    mov     ax, [rdx + 4]
+    mov     [rpg_state + RPGSAVE.bounty_n], ax
+    mov     al, [rdx + 6]
+    mov     [world_header + WORLDHDR.boss_tier], al
+    mov     al, [rdx + 7]
+    mov     [world_header + WORLDHDR.world_flags], al
+    jmp     bounty_roll
 .ret:
     ret
 

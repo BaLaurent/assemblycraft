@@ -1115,7 +1115,7 @@ test_net_early_data_before_accepted:
     push    r13
     sub     rsp, 8
     COPY    t_bk_peers, net_peers, PEER_size * NET_MAX_PEERS
-    COPY    t_bk_winfo, net_winfo, 84
+    COPY    t_bk_winfo, net_winfo, WINFO_size
     movzx   eax, byte [net_role]
     mov     [t_bk_misc], al
     movzx   eax, byte [net_self]
@@ -1201,7 +1201,7 @@ test_net_early_data_before_accepted:
     xor     edi, edi                    ; the host's first message, delivered early
     mov     esi, MT_WORLDINFO
     lea     rdx, [t_wi]
-    mov     ecx, 84
+    mov     ecx, WINFO_size
     call    netsync_dispatch
     cmp     byte [net_role], NET_ROLE_GUEST     ; the event came first: the role and the slot ...
     jne     .fail
@@ -1223,7 +1223,7 @@ test_net_early_data_before_accepted:
     mov     rdi, rbx
     call    t_ep_free
     COPY    net_peers, t_bk_peers, PEER_size * NET_MAX_PEERS
-    COPY    net_winfo, t_bk_winfo, 84
+    COPY    net_winfo, t_bk_winfo, WINFO_size
     movzx   eax, byte [t_bk_misc]
     mov     [net_role], al
     movzx   eax, byte [t_bk_misc + 1]

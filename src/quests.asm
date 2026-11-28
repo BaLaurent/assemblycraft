@@ -1,21 +1,25 @@
-; quests.asm - the quest chain every elder hands out, and the traders' offers.
-; The chain position lives in rpg_state (quest, quest_state, quest_progress) and is saved with
-; the character. Rewards are XP and coins, sometimes an item; what does not fit in the
-; inventory is dropped at the player's feet. Each faction's trader sells from its own table
-; (trade_open picks it); a gear item an offer sells (jewelry, weapons, armour) is rolled when it
-; is bought: a magic-or-better piece of the tier of the player's level.
+; quests.asm - the quest chain every leader hands out, the bounties that follow it, and the traders'
+; offers. The chain position lives in rpg_state (quest, quest_state, quest_progress) and is saved with
+; the character. Once the chain is done (quest = NUM_QUESTS) the leaders offer bounties forever: quest
+; NUM_QUESTS stands for the bounty bounty_info holds, rolled from bounty_tab by the world seed and
+; RPGSAVE.bounty_n (bounty_roll), so the host and the guests roll the same one. Rewards are XP and
+; coins, sometimes an item; what does not fit in the inventory is dropped at the player's feet. Each
+; faction's trader sells from its own table (trade_open picks it); a gear item an offer sells (jewelry,
+; weapons, armour) is rolled when it is bought: a magic-or-better piece of the tier of the player's
+; level.
 ; In multiplayer the chain is the world's, one for everybody: the host owns the position (QUEST_SYNC tells the guests), a guest
 ; asks for accepting, counting and handing in, and a hand-in rewards every connected player (QUEST_REWARD).
 %include "common.inc"
 default rel
 
 global quests_current, quests_progress, quests_accept, quests_can_complete, quests_complete
+global bounty_roll, bounty_info, bounty_tab
 global quests_pay, quests_advance, quests_reward, quests_settle, quests_bump, quests_refund
 global quests_on_kill, quests_on_dungeon_cleared, quests_on_boss_killed
 global trade_offer, trade_can, trade_execute, trade_open
 global trade_cur, trade_count, trade_title
 
-extern rpg_state, rpg_add_xp, rpg_give_item
+extern rpg_state, rpg_add_xp, rpg_give_item, hash32
 extern inv_count, inv_remove_one, inv_add_dmg, drops_spawn, player, audio_play, hud_banner
 extern item_gear, gear_roll, gear_tier_for_level
 extern net_role, net_out, net_quest_sync_out, net_give_out
@@ -28,6 +32,10 @@ f_vol_full: dd 1.0
 f_vol_coin: dd 0.7
 f_drop_y:   dd 0.5                     ; a piece that does not fit falls this far above the feet
 s_done:     db "Quest complete!", 0
+s_bounty_done: db "Bounty complete!", 0
+drop_only:  db 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 ; runes no grimoire node teaches (rune order)
+%define DROP_ONLY_N  11
+%define BOUNTY_SALT  960                ; hash32 salt of the bounty rolls
 
 %macro QUEST 10                         ; type, target, count, xp, coins, item, item_n, title, line1, line2
 section .rodata.str
@@ -50,6 +58,18 @@ quest_tab:
     QUEST Q_ELITE, 0,            5, 200, 30, 0,             0, "Champions of Darkness", "Elite fiends guard the deep.",    "Slay 5 elite monsters."
     QUEST Q_BOSS,  0,            1, 500, 60, 0,             0, "The Fallen King",       "A dead king stirs in his crypt.", "End his reign."
 
+; the bounties after the chain (bounty_roll picks one; xp and coins follow the level, every fifth one
+; also pays a rune)
+bounty_tab:
+    QUEST Q_KILL,  MOB_ZOMBIE,   10, 0, 0, 0, 0, "Thin the Dead",     "The dead gather again.",      "Slay 10 zombies."
+    QUEST Q_KILL,  MOB_SKELETON,  8, 0, 0, 0, 0, "Bone Collectors",   "Archers haunt the roads.",    "Destroy 8 skeletons."
+    QUEST Q_KILL,  MOB_SPIDER,    8, 0, 0, 0, 0, "Web Cutters",       "Spiders nest too close.",     "Kill 8 spiders."
+    QUEST Q_KILL,  MOB_CREEPER,   5, 0, 0, 0, 0, "Quiet the Hissers", "Something hisses again.",     "Kill 5 creepers."
+    QUEST Q_ELITE, 0,             4, 0, 0, 0, 0, "Champion Hunt",     "Elite fiends lead the packs.", "Slay 4 elite monsters."
+    QUEST Q_CLEAR, 0,             1, 0, 0, 0, 0, "Purge the Depths",  "Another dungeon festers.",    "Clear a dungeon."
+    QUEST Q_BRING, IRON_INGOT,   12, 0, 0, 0, 0, "Iron Levy",         "Our forges run cold.",        "Bring 12 iron ingots."
+    QUEST Q_BRING, DIAMOND,       2, 0, 0, 0, 0, "Bright Stones",     "We trade in diamonds.",       "Bring 2 diamonds."
+%define BOUNTY_ROWS 8
 ; one trade table per faction: give, give_n, get, get_n rows between the two labels
 trade_villagers:
     dd GOLD_COIN, 6, HEALTH_POTION, 1
@@ -120,21 +140,75 @@ trade_count: dd 10                      ; its row count
 
 section .rodata.str
 s_merchant: db "Merchant", 0
+
+section .bss
+align 8
+bounty_info: resb QUESTINFO_size        ; the bounty on offer once the chain is done (bounty_roll)
+
 section .text
 
 ; ---- quests ------------------------------------------------------------------
 
-; quests_current() -> rax QUESTINFO* of the quest the elders offer, 0 once the chain is done
-quests_current:
-    movzx   eax, byte [rpg_state + RPGSAVE.quest]
-    cmp     eax, NUM_QUESTS
-    jae     .done
-    imul    eax, eax, QUESTINFO_size
+; quest_info(edi quest) -> rax QUESTINFO* of quest number `quest`: the chain's table row, the bounty on
+; offer for NUM_QUESTS and beyond. Leaf.
+quest_info:
+    lea     rax, [bounty_info]
+    cmp     edi, NUM_QUESTS
+    jae     .ret
+    imul    eax, edi, QUESTINFO_size
     lea     rcx, [quest_tab]
     add     rax, rcx
+.ret:
     ret
-.done:
-    xor     eax, eax
+
+; quests_current() -> rax QUESTINFO* of the quest the leaders offer: the chain's, then a bounty
+quests_current:
+    movzx   edi, byte [rpg_state + RPGSAVE.quest]
+    jmp     quest_info
+
+; bounty_roll(): bounty_info becomes bounty number RPGSAVE.bounty_n of this world: the bounty_tab row
+; h % 8, h = hash32(bounty_n, 0, BOUNTY_SALT) (the world seed is mixed in: the host and the guests
+; roll the same), paying 60 + 12 x level XP and 12 + level coins; every fifth bounty (bounty_n % 5 =
+; 4) also pays a rune no grimoire node teaches, drop_only[(h >> 8) % 11]
+; ebx = h
+bounty_roll:
+    push    rbx
+    movzx   edi, word [rpg_state + RPGSAVE.bounty_n]
+    xor     esi, esi
+    mov     edx, BOUNTY_SALT
+    call    hash32
+    mov     ebx, eax
+    and     eax, BOUNTY_ROWS - 1
+    imul    eax, eax, QUESTINFO_size
+    lea     rsi, [bounty_tab]
+    add     rsi, rax
+    lea     rdi, [bounty_info]
+    mov     ecx, QUESTINFO_size / 8
+    rep     movsq
+    movzx   eax, byte [rpg_state + RPGSAVE.level]
+    imul    ecx, eax, 12
+    add     ecx, 60
+    mov     [bounty_info + QUESTINFO.xp], ecx
+    add     eax, 12
+    mov     [bounty_info + QUESTINFO.coins], eax
+    movzx   eax, word [rpg_state + RPGSAVE.bounty_n]
+    xor     edx, edx
+    mov     ecx, 5
+    div     ecx
+    cmp     edx, 4
+    jne     .ret
+    mov     eax, ebx
+    shr     eax, 8
+    xor     edx, edx
+    mov     ecx, DROP_ONLY_N
+    div     ecx
+    lea     rcx, [drop_only]
+    movzx   eax, byte [rcx + rdx]
+    add     eax, RUNE_FIRST
+    mov     [bounty_info + QUESTINFO.item], eax
+    mov     dword [bounty_info + QUESTINFO.item_count], 1
+.ret:
+    pop     rbx
     ret
 
 ; quests_progress() -> eax how far the current quest is: Q_BRING counts the items in the
@@ -279,59 +353,63 @@ quests_pay:
     pop     rbp
     ret
 
-; quests_advance() -> eax 1 when the chain moved on: the quest on offer was accepted (and the chain is not over); the next one
-; is not accepted yet and has no progress. 0 otherwise.
+; quests_advance() -> eax 1 when the chain moved on: the quest on offer was accepted; a chain quest
+; gives way to the next (the last one to the bounties), a bounty counts as done (RPGSAVE.bounty_n + 1;
+; quests_settle rolls the next). The next is not accepted yet and has no progress. 0 otherwise.
 quests_advance:
-    sub     rsp, 8
-    call    quests_current
-    test    rax, rax
-    jz      .no
     cmp     byte [rpg_state + RPGSAVE.quest_state], 1
     jne     .no
+    cmp     byte [rpg_state + RPGSAVE.quest], NUM_QUESTS
+    jae     .bounty
     inc     byte [rpg_state + RPGSAVE.quest]
+    jmp     .moved
+.bounty:
+    add     word [rpg_state + RPGSAVE.bounty_n], 1  ; saturating
+    sbb     word [rpg_state + RPGSAVE.bounty_n], 0
+.moved:
     mov     byte [rpg_state + RPGSAVE.quest_state], 0
     mov     word [rpg_state + RPGSAVE.quest_progress], 0
     mov     eax, 1
-    add     rsp, 8
     ret
 .no:
     xor     eax, eax
-    add     rsp, 8
     ret
 
 ; quests_refund(edi slot, esi quest): the host did not take guest `slot`'s hand-in of quest number `quest` (a stale one: somebody
 ; else was first; or the quest was not accepted): a Q_BRING quest's items, which that guest took from his inventory before
 ; asking (quests_pay), go back to him (GIVE), so a second simultaneous hand-in loses nothing. A quest that takes no items, or
-; a number beyond the chain: nothing.
+; a number beyond the bounties: nothing.
 quests_refund:
     cmp     esi, NUM_QUESTS
-    jae     .none
-    imul    eax, esi, QUESTINFO_size
-    lea     rcx, [quest_tab]
-    add     rcx, rax
-    cmp     dword [rcx + QUESTINFO.type], Q_BRING
+    ja      .none
+    push    rdi
+    mov     edi, esi
+    call    quest_info
+    pop     rdi
+    cmp     dword [rax + QUESTINFO.type], Q_BRING
     jne     .none
-    mov     esi, [rcx + QUESTINFO.target]
-    mov     edx, [rcx + QUESTINFO.count]
+    mov     esi, [rax + QUESTINFO.target]
+    mov     edx, [rax + QUESTINFO.count]
     xor     ecx, ecx
     jmp     net_give_out                ; (edi = the slot is in place)
 .none:
     ret
 
 ; quests_reward(edi quest): the pay of quest number `quest`: XP, coins and the item reward (what does not fit drops at the
-; feet), the quest sound and the "Quest complete!" banner. Nothing for a number beyond the chain.
+; feet), the quest sound and the "Quest complete!" banner; a bounty (NUM_QUESTS) also pays a shard and says "Bounty
+; complete!". Nothing for a number beyond that.
 quests_reward:
     cmp     edi, NUM_QUESTS
-    jb      .go
+    jbe     .go
     ret
 .go:
     push    rbp
     mov     rbp, rsp
     push    rbx
-    sub     rsp, 8
-    imul    eax, edi, QUESTINFO_size
-    lea     rbx, [quest_tab]
-    add     rbx, rax
+    push    r12
+    mov     r12d, edi
+    call    quest_info
+    mov     rbx, rax
     mov     edi, [rbx + QUESTINFO.xp]
     call    rpg_add_xp
     mov     esi, [rbx + QUESTINFO.coins]
@@ -350,16 +428,23 @@ quests_reward:
     movss   xmm0, [f_vol_full]
     call    audio_play
     lea     rdi, [s_done]
+    cmp     r12d, NUM_QUESTS
+    jb      .banner
+    add     word [rpg_state + RPGSAVE.shards], 1    ; saturating
+    sbb     word [rpg_state + RPGSAVE.shards], 0
+    lea     rdi, [s_bounty_done]
+.banner:
     mov     esi, RGBA(255, 215, 60, 255)
     call    hud_banner
-    add     rsp, 8
+    pop     r12
     pop     rbx
     pop     rbp
     ret
 
 ; quests_settle(edi quest): the chain's quest number `quest` is done (the host or offline): the chain moves on; on the host
-; the guests are rewarded (QUEST_REWARD), then this player is (quests_reward); on the host the guests then learn the new
-; position (QUEST_SYNC).
+; the guests are rewarded (QUEST_REWARD), then this player is (quests_reward); a finished bounty is followed by the next
+; (bounty_roll, after the rewards: they pay the one handed in); on the host the guests then learn the new position
+; (QUEST_SYNC).
 quests_settle:
     push    rbp
     mov     rbp, rsp
@@ -375,6 +460,10 @@ quests_settle:
 .reward:
     mov     edi, ebx
     call    quests_reward
+    cmp     ebx, NUM_QUESTS
+    jb      .sync
+    call    bounty_roll
+.sync:
     cmp     byte [net_role], NET_ROLE_HOST
     jne     .ret
     call    net_quest_sync_out

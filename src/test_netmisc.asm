@@ -283,23 +283,38 @@ test_net_quest_shared:
     mov     eax, [rsp]
     cmp     [rpg_state + RPGSAVE.xp], eax
     jne     .fail
-    mov     byte [msg], 1                             ; QUEST_SYNC: quest 1, not accepted, progress 0
-    mov     byte [msg + 1], 0
+    mov     byte [msg], 1                             ; QUEST_SYNC: quest 1, not accepted, progress 0, 7 bounties done,
+    mov     byte [msg + 1], 0                         ; the King at tier 2, his tribute paid
     mov     word [msg + 2], 0
+    mov     word [msg + 4], 7
+    mov     byte [msg + 6], 2
+    mov     byte [msg + 7], WF_BOSS_ARMED
     lea     rdx, [msg]
     xor     edi, edi
     mov     esi, MT_QUEST_SYNC
-    mov     ecx, 4
+    mov     ecx, 8
     call    nx_on_quest_sync
     EXPECT_B [rpg_state + RPGSAVE.quest], 1
     EXPECT_B [rpg_state + RPGSAVE.quest_state], 0
+    cmp     word [rpg_state + RPGSAVE.bounty_n], 7
+    jne     .fail
+    EXPECT_B [world_header + WORLDHDR.boss_tier], 2
+    EXPECT_B [world_header + WORLDHDR.world_flags], WF_BOSS_ARMED
     mov     byte [msg], 9                             ; a quest beyond the chain is not taken over
     lea     rdx, [msg]
     xor     edi, edi
     mov     esi, MT_QUEST_SYNC
-    mov     ecx, 4
+    mov     ecx, 8
     call    nx_on_quest_sync
     EXPECT_B [rpg_state + RPGSAVE.quest], 1
+    mov     byte [msg], 1                             ; nor a tier beyond BOSS_TIER_MAX
+    mov     byte [msg + 6], BOSS_TIER_MAX + 1
+    lea     rdx, [msg]
+    xor     edi, edi
+    mov     esi, MT_QUEST_SYNC
+    mov     ecx, 8
+    call    nx_on_quest_sync
+    EXPECT_B [world_header + WORLDHDR.boss_tier], 2
     ; standing: asked, not applied
     mov     edi, FAC_BANDITS
     call    faction_standing
@@ -344,6 +359,8 @@ test_net_quest_shared:
     RECORD  MT_QUEST_SYNC
     EXPECT_B [rax], 1
     EXPECT_B [rax + 1], 0
+    EXPECT_B [rax + 6], 2                             ; the King's tier and the flags go along
+    EXPECT_B [rax + 7], WF_BOSS_ARMED
     ; the same message again is stale: the quest on offer is another one now
     mov     byte [rpg_state + RPGSAVE.quest_state], 1
     mov     word [rpg_state + RPGSAVE.quest_progress], 9
@@ -429,6 +446,7 @@ test_net_quest_shared:
     lea     rdi, [world_header + WORLDHDR.standing]
     mov     ecx, 17
     rep     movsb
+    mov     word [world_header + WORLDHDR.boss_tier], 0 ; boss_tier and world_flags
     call    net_end
     mov     eax, ebx
     add     rsp, 24

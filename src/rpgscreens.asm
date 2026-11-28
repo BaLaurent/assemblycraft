@@ -165,8 +165,6 @@ s_random:       db "Random magic+ ", 0
 s_tier_sep:     db ", tier ", 0
 
 s_elder:        db "Elder", 0
-s_saved:        db "The realm is saved. Rest, hero.", 0
-s_farewell:     db "Farewell", 0
 s_progress:     db "Progress: ", 0
 s_accept:       db "Accept", 0
 s_leave:        db "Leave", 0
@@ -2534,8 +2532,7 @@ screen_trade:
 
 ; screen_dialog(): the current quest of the chain (rpg.asm's quest state) with Accept / Complete /
 ; Leave, on a page under the ribbon "Elder" (the village Elder, screen_faction 0) or "<Faction>
-; Leader": every faction leader gives the one quest chain of the world; when the chain is finished a
-; farewell.
+; Leader": every faction leader gives the one quest chain of the world, and after it the bounties.
 ; Locals: [rsp] quest accepted, [rsp+4] progress
 screen_dialog:
     ENTER_FRAME 24
@@ -2558,15 +2555,7 @@ screen_dialog:
     call    panel_begin
     mov     r12d, [s_px]
     mov     r13d, [s_py]
-    call    quests_current
-    test    rax, rax
-    jnz     .quest
-    TXTC    s_saved, r12, DL_W / 2, r13, 40, C_INK
-    BTN     s_farewell, r12, (DL_W - 118) / 2, r13, 92, 118
-    test    eax, eax
-    jnz     .close
-    jmp     .ret
-.quest:
+    call    quests_current              ; the chain's quest, then the bounty on offer
     mov     r14, rax
     movzx   eax, byte [rpg_state + RPGSAVE.quest_state]
     mov     [rsp], eax

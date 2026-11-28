@@ -987,10 +987,10 @@ test_net_handshake_deny:
     movzx   ecx, word [t_sa + 2]
     mov     [t_r1port], ecx
     movzx   r13d, word [t_sa + 2]       ; the raw socket's port (network order)
-    ; ---- a. a CONNECT of protocol version 2 to the host
+    ; ---- a. a CONNECT of another protocol version (NET_VERSION + 1) to the host
     lea     rdi, [t_raw]
     mov     word [rdi], NET_MAGIC
-    mov     byte [rdi + 2], 2
+    mov     byte [rdi + 2], NET_VERSION + 1
     mov     byte [rdi + 3], PK_CONNECT
     mov     qword [rdi + 4], 0          ; token, then seq and the first half of ack
     mov     qword [rdi + 12], 0

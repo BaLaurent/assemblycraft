@@ -37,7 +37,7 @@ extern surv, surv_max_health, combat_mana, combat_stamina, combat_refill, combat
 extern inv, inv_add, inv_count, inv_remove_one, drops_spawn, player
 extern audio_play, hud_banner, fx_burst, quests_on_kill
 extern str_append, str_copy, i32_to_str, game_mode
-extern gear_add_stats, faction_path_chosen, intro_skip_done, intro_on_path_chosen
+extern gear_add_stats, faction_path_chosen, intro_skip_done, intro_on_path_chosen, bounty_roll
 
 ; strings of the tables below live in their own read-only section so the records stay contiguous
 section .rodata.str progbits alloc noexec nowrite align=1
@@ -2369,6 +2369,7 @@ rpg_load:
 .reset:
     call    rpg_reset
 .ret:
+    call    bounty_roll                 ; the bounty on offer, for a chain already done
     add     rsp, 8
     pop     r13
     pop     r12

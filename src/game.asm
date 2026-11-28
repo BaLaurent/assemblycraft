@@ -37,7 +37,7 @@ extern gatling_step, gatling_input, planes_hum
 extern fire_clear, fire_place, fire_step, fire_shift, fire_remove_box, fire_guest_step
 extern fx_clear, fx_step, fx_shift
 extern rpg_reset, rpg_load, rpg_save, rpg_on_death, rpg_on_block_mined, rpg_rank, rpg_stat, rpg_tick
-extern intro_on_block_mined
+extern intro_on_block_mined, bounty_roll
 extern rpg_recompute, rpg_stats, rpg_keystones, status_step, rpg_learn_rune, rpg_rune_banner, item_names, hud_banner
 extern combat_reset, combat_set_guard, combat_dodge, combat_melee, combat_heavy, combat_step, combat_heal
 extern combat_speed_mult, combat_crit_roll, combat_max_mana
@@ -808,6 +808,16 @@ game_join:
     mov     [rpg_state + RPGSAVE.quest_state], al
     mov     ax, [rbx + WINFO.quest_progress]
     mov     [rpg_state + RPGSAVE.quest_progress], ax
+    mov     ax, [rbx + WINFO.bounty_n]
+    mov     [rpg_state + RPGSAVE.bounty_n], ax
+    movzx   eax, byte [rbx + WINFO.boss_tier]
+    mov     ecx, BOSS_TIER_MAX
+    cmp     eax, ecx
+    cmova   eax, ecx
+    mov     [world_header + WORLDHDR.boss_tier], al
+    mov     al, [rbx + WINFO.world_flags]
+    mov     [world_header + WORLDHDR.world_flags], al
+    call    bounty_roll                 ; the host's bounty on offer, rolled the same way
     call    mobs_clear
     call    drops_clear
     call    arrows_clear

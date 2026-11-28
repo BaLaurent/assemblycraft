@@ -5,7 +5,7 @@ default rel
 
 global test_rpg_levels_and_points, test_rpg_skill_spend_rules, test_rpg_stats_from_paths_and_ranks
 global test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards, test_prepared_save_load
-global test_trade_exchanges_items
+global test_trade_exchanges_items, test_bounty_cycle, test_bounty_rune_every_fifth
 global test_rpg_attributes_and_respec, test_rpg_keystones_and_caps
 global test_archetype_titles, test_marksman_path_and_dex, test_special_ammo_gating
 
@@ -28,6 +28,7 @@ extern rpg_respec_cost, rpg_respec, rpg_respec_free, rpg_keystone
 extern rpg_on_mob_killed, rpg_on_block_mined, rpg_on_death, rpg_load, rpg_save
 extern quests_current, quests_progress, quests_accept, quests_can_complete, quests_complete
 extern quests_on_kill, quests_on_dungeon_cleared, quests_on_boss_killed
+extern bounty_roll, bounty_info, bounty_tab, worldgen_set_seed
 extern trade_offer, trade_can, trade_execute, trade_open, trade_count
 
 %define R_LEVEL   rpg_state + RPGSAVE.level
@@ -314,6 +315,7 @@ s_gunslinger: db "Gunslinger", 0
 s_migrated_mk: db "New Marksman path: skill points refunded", 0
 s_deepmind: db "Deep Mind", 0
 s_phase_rune: db "Phase Rune", 0
+s_bounty_done: db "Bounty complete!", 0
 
 section .bss
 alignb 4
@@ -3185,12 +3187,109 @@ test_quest_chain_progress_and_rewards:
     CALL0   rpg_level, 12                   ; 176 + 500 XP: three levels (191, 220, 251) and 14 over
     EXPECT_D R_XP, 14
     HAVE    GOLD_COIN, 169
-    ; the chain is over
-    CALL0   quests_current, 0
-    CALL0   quests_accept, 0
-    CALL0   quests_progress, 0
-    CALL0   quests_can_complete, 0
-    CALL0   quests_complete, 0
+    ; the chain is over: the leaders offer bounties now
+    call    quests_current
+    lea     rcx, [bounty_info]
+    cmp     rax, rcx
+    jne     .fail
+    EXPECT_B R_QSTATE, 0
+    TEST_END
+
+; once the chain is done the leaders offer bounties: one of bounty_tab's eight (rolled again the same
+; for the same world and count), paying 60 + 12 x level XP, 12 + level coins and a shard; handing it in
+; counts it (bounty_n), leaves the position at the chain's end and rolls the next
+; r14 = bounty_info, r12d = its type, r13d = target, ebx = count
+test_bounty_cycle:
+    TEST_BEGIN
+    USE_PATH ARCH_WARRIOR, 10
+    mov     edi, 42
+    call    worldgen_set_seed
+    mov     byte [R_QUEST], NUM_QUESTS
+    mov     word [rpg_state + RPGSAVE.bounty_n], 0
+    mov     word [rpg_state + RPGSAVE.shards], 0
+    call    bounty_roll
+    call    quests_current
+    lea     r14, [bounty_info]
+    cmp     rax, r14
+    jne     .fail
+    mov     r12d, [r14 + QUESTINFO.type]
+    mov     r13d, [r14 + QUESTINFO.target]
+    mov     ebx, [r14 + QUESTINFO.count]
+    EXPECT_D r14 + QUESTINFO.xp, 60 + 12 * 10
+    EXPECT_D r14 + QUESTINFO.coins, 12 + 10
+    lea     rax, [bounty_tab]           ; its title is one of the table's
+    mov     ecx, 8
+.title:
+    mov     rdx, [rax + QUESTINFO.title]
+    cmp     rdx, [r14 + QUESTINFO.title]
+    je      .titled
+    add     rax, QUESTINFO_size
+    dec     ecx
+    jnz     .title
+    jmp     .fail
+.titled:
+    call    bounty_roll                 ; the same count rolls the same bounty
+    cmp     [r14 + QUESTINFO.type], r12d
+    jne     .fail
+    cmp     [r14 + QUESTINFO.target], r13d
+    jne     .fail
+    cmp     [r14 + QUESTINFO.count], ebx
+    jne     .fail
+    CALL0   quests_accept, 1
+    cmp     r12d, Q_BRING
+    je      .bring
+    cmp     r12d, Q_CLEAR
+    je      .clear
+    mov     edi, r13d                   ; Q_KILL: that mob; Q_ELITE: any elite
+    xor     esi, esi
+    cmp     r12d, Q_ELITE
+    jne     .kills
+    mov     edi, MOB_ZOMBIE
+    mov     esi, 1
+.kills:
+    mov     edx, ebx
+    call    kills_to_goal
+    test    eax, eax
+    jnz     .fail
+    jmp     .goal
+.bring:
+    ADD     r13d, ebx
+    jmp     .goal
+.clear:
+    call    quests_on_dungeon_cleared
+.goal:
+    mov     byte [banner_text], 0
+    CALL0   quests_complete, 1
+    cmp     word [rpg_state + RPGSAVE.bounty_n], 1
+    jne     .fail
+    EXPECT_B R_QUEST, NUM_QUESTS
+    EXPECT_B R_QSTATE, 0
+    cmp     word [rpg_state + RPGSAVE.shards], 1
+    jne     .fail
+    HAVE    GOLD_COIN, 22
+    BANNER_IS s_bounty_done
+    TEST_END
+
+; every fifth bounty (bounty_n 4, 9, ...) also pays one of the runes no grimoire node teaches: not
+; Fire (rune 5), within the sixteen
+test_bounty_rune_every_fifth:
+    TEST_BEGIN
+    USE_PATH ARCH_WARRIOR, 3
+    mov     edi, 42
+    call    worldgen_set_seed
+    mov     word [rpg_state + RPGSAVE.bounty_n], 3
+    call    bounty_roll
+    EXPECT_D bounty_info + QUESTINFO.item, 0
+    mov     word [rpg_state + RPGSAVE.bounty_n], 4
+    call    bounty_roll
+    mov     eax, [bounty_info + QUESTINFO.item]
+    cmp     eax, RUNE_FIRST + 4
+    jb      .fail
+    cmp     eax, RUNE_FIRST + 15
+    ja      .fail
+    cmp     eax, RUNE_FIRST + 5
+    je      .fail
+    EXPECT_D bounty_info + QUESTINFO.item_count, 1
     TEST_END
 
 ; ---- trades ----------------------------------------------------------------------------
