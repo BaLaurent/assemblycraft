@@ -2659,10 +2659,16 @@ screen_dialog:
     BTN     s_leave, r12, (DL_W - 118) / 2, r13, 92, 118
 .leave_done:
     test    eax, eax
-    jz      .ret
-.close:
+    jz      .banner
     mov     edi, ST_PLAYING
     call    app_goto
+    jmp     .ret
+.banner:
+    lea     edi, [r13 - 29]             ; a banner (quest complete, the King's challenge, a level) shows in
+    mov     eax, 2                      ; the middle of the screen, which this panel covers: above the panel
+    cmp     edi, eax
+    cmovl   edi, eax
+    call    hud_banner_paint
 .ret:
     LEAVE_FRAME 24
 

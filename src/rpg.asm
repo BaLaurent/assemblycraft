@@ -1739,9 +1739,9 @@ rpg_spend:
 .not_rune:
     cmp     eax, NODE_PATH
     jne     .taught
+    call    intro_on_path_chosen        ; (first: the welcome banner below is the one that stays up)
     movzx   edi, byte [r12 + WEBNODE.stat]
     call    faction_path_chosen         ; the first path in a world sets the starting standings
-    call    intro_on_path_chosen
     movzx   ecx, byte [r12 + WEBNODE.stat]
     dec     ecx                         ; archetype - 1
     mov     r13d, -1                    ; the Mage's path teaches no ability

@@ -10,7 +10,7 @@ global screen_help
 
 extern ui_input, ui_text_ink, ui_text_ink_centered, ui_button
 extern panel_begin, wrap_next, s_px, s_py
-extern app_goto, app_entered, settings, key_name, bind_labels, str_append
+extern app_goto, app_entered, settings, key_name, str_append
 
 %define HP_W        300                 ; the panel
 %define HP_H        176
@@ -20,7 +20,7 @@ extern app_goto, app_entered, settings, key_name, bind_labels, str_append
 %define HP_TEXT_Y   28
 %define HP_ROW      10
 %define HP_BTN_Y    150
-%define HP_COLUMN   145                 ; the controls page: the second column's offset
+%define HP_COLUMN   140                 ; the controls page: the second column's offset
 %define HP_CTRL_ROWS 6
 
 section .rodata
@@ -56,14 +56,29 @@ p_peoples:
     db "their folk lowers your standing; tribute at their shrines and helping in events raises it. A "
     db "leader who will speak to you gives quests. Traders deal with friends. The quests lead to the "
     db "Fallen King.", 0
-; the bindings of the controls page, in its order (two columns of HP_CTRL_ROWS)
+; the bindings of the controls page, in its order (two columns of HP_CTRL_ROWS), and their short names
+; there (the Controls page's own names are too long for two columns)
 control_binds:
     db BIND_FORWARD, BIND_BACK, BIND_LEFT, BIND_RIGHT, BIND_JUMP, BIND_SNEAK
     db BIND_SPRINT, BIND_DODGE, BIND_INVENTORY, BIND_SKILLS, BIND_CAST, BIND_RELOAD
 %define HP_CONTROLS 12
+c_forward:  db "Forward", 0
+c_back:     db "Back", 0
+c_left:     db "Left", 0
+c_right:    db "Right", 0
+c_jump:     db "Jump", 0
+c_sneak:    db "Sneak", 0
+c_sprint:   db "Sprint", 0
+c_dodge:    db "Dodge", 0
+c_pack:     db "Inventory", 0
+c_grimoire: db "Grimoire", 0
+c_cast:     db "Cast", 0
+c_reload:   db "Reload", 0
 ; the binding whose key name stands in for marker byte 1, 2, 3
 marker_binds: db BIND_INVENTORY, BIND_SKILLS, BIND_CAST
 align 8
+control_labels: dq c_forward, c_back, c_left, c_right, c_jump, c_sneak
+                dq c_sprint, c_dodge, c_pack, c_grimoire, c_cast, c_reload
 page_titles: dq t_controls, t_survival, t_crafting, t_paths, t_peoples
 page_texts:  dq 0, p_survival, p_crafting, p_paths, p_peoples
 
@@ -199,8 +214,8 @@ draw_controls:
 .entry:
     lea     rcx, [control_binds]
     movzx   r15d, byte [rcx + rbx]      ; the binding
-    lea     rcx, [bind_labels]
-    mov     rsi, [rcx + r15*8]
+    lea     rcx, [control_labels]
+    mov     rsi, [rcx + rbx*8]
     lea     rdi, [row_buf]
     call    str_append
     mov     rdi, rax
