@@ -12,6 +12,7 @@ extern road_mask
 %define WIN         20                  ; the window: WIN x WIN columns from the spawn column
 %define BW          4                   ; the closing check's window: BW x BW bare columns
 %define EXTRA       400                 ; more columns to look through when the window holds no mouth column
+%define MOUTH_OLD   3                   ; mouth columns the window held at the old mouth threshold, 0.65
 
 ; counters, dwords of cnt
 %define C_UNDER     0                   ; land cells (h >= 97) counted at y 5 .. h - 5
@@ -32,6 +33,7 @@ extern road_mask
 %define C_MCX       15                  ; the mouth column
 %define C_MCZ       16
 %define C_XORE      17                  ; (e) ore cells among the exposed ones of those cells
+%define C_NMOUTH    18                  ; (h) mouth columns in the window
 
 ; BUMP idx: one more for a counter
 %macro BUMP 1
@@ -860,9 +862,10 @@ bare_verify:
 ; holds lava, water, ore with AIR beside it (and the ore is 1.8 % or more of the exposed stone and ore),
 ; gravel and moss floors, (f) in the first mouth column that no site or road touched gen_carved is what the
 ; generated blocks say (AIR is carved; the floors of gravel and moss and the pools sunk into floors are not),
-; (g) six columns generate again the same, and the closing check builds two 4 x 4 windows of bare columns,
-; one at the mouth column and one at the spawn column, to compare the lattice pass with the point query and
-; to test the pool rules across the column borders.
+; (g) six columns generate again the same, (h) the window holds at least 1.5 times the mouth columns (no
+; site or road touched them) it held at the old threshold 0.65, which was 3, and the closing check builds
+; two 4 x 4 windows of bare columns, one at the mouth column and one at the spawn column, to compare the
+; lattice pass with the point query and to test the pool rules across the column borders.
 test_caves_reworked:
     push    rbp
     mov     rbp, rsp
@@ -898,12 +901,13 @@ test_caves_reworked:
     call    gen_into
     mov     rdi, rax
     call    analyse_column
-    cmp     dword [cnt + C_MOUTH * 4], 0
-    jne     .next
     lea     rdi, [cbuf]
     call    mouth_column
     test    eax, eax
     jz      .next
+    BUMP    C_NMOUTH
+    cmp     dword [cnt + C_MOUTH * 4], 0
+    jne     .next                       ; only the first mouth column is looked at closely
     mov     dword [cnt + C_MOUTH * 4], 1
     mov     eax, [rsp]
     add     eax, r13d
@@ -994,6 +998,10 @@ test_caves_reworked:
     je      .fail                       ; (f) a mouth column was found, and its carving matches
     cmp     dword [cnt + C_FBAD * 4], 0
     jne     .fail
+    mov     eax, [cnt + C_NMOUTH * 4]   ; (h) the window holds 1.5 times the mouth columns it held at 0.65
+    add     eax, eax
+    cmp     eax, MOUTH_OLD * 3
+    jb      .fail
     lea     rdi, [gcols]                ; (g) (0, 0), (-3, 5), the spawn column, two more of the window and the
     mov     dword [rdi], 0              ; mouth column: hashed once, then generated again in another order
     mov     dword [rdi + 4], 0

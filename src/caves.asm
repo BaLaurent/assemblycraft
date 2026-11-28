@@ -14,7 +14,7 @@
 ;   4  cavern: y 20..56, CF_CAVERN, not CF_PILLAR, V > k_cav_t.
 ;   5  ravine: CF_RAVINE, y 25..min(70, h - 10): roofed, never open to the sky.
 ; The column flags of a cell (cave_flags): CF_RAVINE ravine_at, CF_PILLAR noise2(shift 2, salt 1750) > 0.82,
-; CF_CAVERN noise2(shift 7, salt 1740) > -0.25, CF_MOUTH noise2(shift 6, salt 1730) > 0.65 on land (h >= 97)
+; CF_CAVERN noise2(shift 7, salt 1740) > -0.25, CF_MOUTH noise2(shift 6, salt 1730) > 0.57 on land (h >= 97)
 ; whose terrain falls 4 or more within 3 cells (h - min of the four neighbours at distance 3).
 %include "common.inc"
 default rel
@@ -52,7 +52,7 @@ k_rav_a:    dd 0.012                    ; ravine centre band
 k_rav_b:    dd 0.30                     ; ravine gate noise
 k_pillar_t: dd 0.82                     ; CF_PILLAR: cavern pillars where this noise is above
 k_cavern_f: dd -0.25                    ; CF_CAVERN: caverns where this noise is above
-k_mouth_t:  dd 0.65                     ; CF_MOUTH: tunnel mouths where this noise is above (0.55 left a 22 deep run)
+k_mouth_t:  dd 0.57                     ; CF_MOUTH: tunnel mouths where this noise is above (0.55 left a 22 deep run; 0.65 left 3 mouth columns in test_caves_reworked's window, 0.57 leaves 5)
 k_pool_t:   dd 0.40                     ; pool candidates where noise2(shift 4, salt 1770) is above
 k_floor_t:  dd 0.30                     ; floor noise above: gravel
 k_floor_n:  dd -0.30                    ; floor noise below: mossy cobblestone
@@ -168,7 +168,7 @@ ravine_at:
     ret
 
 ; mouth_flag(edi ax, esi az, edx h, ecx slope) -> eax CF_MOUTH or 0
-; A tunnel mouth column is land (h >= 97) with noise2(ax, az, 6, 1730) > 0.65 whose terrain falls 4 or more
+; A tunnel mouth column is land (h >= 97) with noise2(ax, az, 6, 1730) > 0.57 whose terrain falls 4 or more
 ; within 3 cells: slope = h - min(h(ax -+ 3, az), h(ax, az -+ 3)). gen_underground hands in the slope it
 ; reads from its terrain cells; a negative slope is computed here with four gen_height calls, after the
 ; noise has passed. Reentrant.
