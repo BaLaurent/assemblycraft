@@ -734,6 +734,7 @@ test_stamina_mana_regen_and_max_health:
     sub     rsp, 8
     call    world_clear
     call    fixture
+    mov     dword [surv + SURVIVAL.food], 12    ; a half-full stomach: neither well fed nor hungry, so the base regeneration rates
     ; spending 30 of 100 stamina; regeneration then waits 36 steps
     mov     edi, RES_STAMINA
     movss   xmm0, [k_30]

@@ -24,7 +24,7 @@ global combat_hit_player, combat_melee_player, combat_fang_kill, combat_fang_slo
 extern rpg_stats, rpg_keystones, rpg_rank, gear_powers, surv, surv_max_health, game_mode
 extern player, player_eye, player_forward, sincos_deg, rng_next
 extern inv_held, item_tool, item_gear, item_attack_damage
-extern mobs, mob_strike, mob_hurt, mob_is_hostile, mob_resist, survival_damage, survival_dot
+extern mobs, mob_strike, mob_hurt, mob_is_hostile, mob_resist, survival_damage, survival_dot, survival_regen_mult
 extern status_apply, status_damage_mult, abilities_cd
 extern audio_play, fx_shake, fx_burst, dmgnum_text
 extern gun_shot_info
@@ -190,7 +190,8 @@ combat_reset:
 
 ; combat_step(edi sprinting): once per fixed step. Pays this step's burn and poison tick, heals
 ; LIFE_REGEN (tenths of a point per second), ages the timers and the guard, regenerates mana, and
-; drains (sprinting) or regenerates (idle for SPEND_PAUSE steps) stamina.
+; drains (sprinting) or regenerates (idle for SPEND_PAUSE steps) stamina. Mana and stamina come back
+; faster when well fed and slower when hungry (survival_regen_mult).
 combat_step:
     push    rbp
     mov     rbp, rsp
@@ -233,8 +234,11 @@ combat_step:
     jl      .mana
     inc     dword [combat_guard_t]
 .mana:
+    call    survival_regen_mult         ; xmm0 = 1.25 well fed, 0.75 hungry, else 1 (a leaf: xmm2 survives)
+    movaps  xmm2, xmm0
     STATF   xmm0, STAT_MANA_REGEN       ; per second
     divss   xmm0, [k_60]
+    mulss   xmm0, xmm2
     addss   xmm0, [combat_mana]
     STATF   xmm1, STAT_MAX_MANA
     minss   xmm0, xmm1
@@ -248,6 +252,7 @@ combat_step:
     divss   xmm1, [k_100]
     addss   xmm1, [k_1]
     mulss   xmm1, [k_regen]
+    mulss   xmm1, xmm2
     addss   xmm0, xmm1
     jmp     .clamp
 .sprint:

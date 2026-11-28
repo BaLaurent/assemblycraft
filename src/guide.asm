@@ -40,7 +40,8 @@ s_esc:      db "Esc: pause", 0
 p_survival:
     db "Your vials show health, hunger, mana and stamina. Eat to refill hunger. At 18 or more you are "
     db "well fed: health slowly returns. At 6 or less you cannot sprint. At zero you starve. Sleep in a "
-    db "bed to set where you wake after death. Dying empties your XP bar.", 0
+    db "bed to set where you wake after death. Dying empties your XP bar. Well fed also speeds stamina and "
+    db "mana; hungry slows them.", 0
 p_crafting:
     db "Open your pack with ", 1, " for a small crafting grid. A workbench gives the full grid and a "
     db "furnace smelts ore. The recipe book in your pack lists what you can make: click a recipe to lay "

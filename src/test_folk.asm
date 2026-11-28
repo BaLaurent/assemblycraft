@@ -6,7 +6,7 @@ default rel
 
 global test_folk_spawn_and_weapons, test_folk_targets_and_standing, test_folk_rivals_fight
 global test_folk_kill_reputation_and_drops, test_folk_projectiles, test_folk_interact_gates
-global test_folk_travellers
+global test_folk_travellers, test_cult_trader_opens, test_champion_shards
 global test_folk_event_targets, test_folk_caravan, test_mobs_event_march, test_arrows_event_monster
 global test_folk_defender_immune
 
@@ -19,7 +19,7 @@ extern drops, drops_clear
 extern player, body_init, rng_seed, world_clear, world_set
 extern game_mode, game_time, settings, surv, survival_reset, inv_clear, rpg_reset
 extern combat_reset, combat_hit_mob, combat_hit_flags, combat_burn_t, combat_guard_t
-extern world_header, banner_text, screen_faction, sites, site_count, rpg_stats
+extern world_header, banner_text, screen_faction, sites, site_count, rpg_stats, rpg_state, trade_fac
 extern faction_reset
 extern gear_make, gear_affixes, item_legendary
 
@@ -55,6 +55,7 @@ n_thane:            db "Thane Durgar", 0
 n_bandit_brute:     db "Bandit Brute", 0
 s_not_trade:        db "Bandits won't trade with you yet", 0
 s_stone_no:         db "Stonekin won't trade with you yet", 0
+s_cult_no:          db "Ashen Cult won't trade with you yet", 0
 s_no_speak:         db "Ashen Cult leader won't speak with you", 0
 s_watching:         db "Its guards are watching", 0
 s_freed:            db "Freed a Villager captive (+25)", 0
@@ -1845,6 +1846,122 @@ test_folk_interact_gates:
     add     rsp, 8
     pop     r13
     pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; The Ashen Cult never gets past Neutral (its standing stops at 199), so its trader deals from Neutral instead of Friendly:
+; at standing -1 a Cult trader opens nothing ("Ashen Cult won't trade with you yet"), at 0 it opens ST_TRADE with the Cult's
+; table (screen_faction and trade_fac FAC_CULT)
+; rbx = the trader
+test_cult_trader_opens:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    call    world_clear
+    call    fixture
+    FOLK    FAC_CULT, ROLE_TRADER, FCLASS_NONE, 104.5, 100.5
+    test    eax, eax
+    js      .fail
+    mov     ebx, eax
+    mov     edi, FAC_CULT
+    mov     esi, -1
+    call    set_standing
+    mov     edi, ebx
+    call    folk_interact
+    test    eax, eax
+    jnz     .fail
+    lea     rdi, [s_cult_no]
+    call    banner_is
+    test    eax, eax
+    jz      .fail
+    mov     edi, FAC_CULT
+    xor     esi, esi
+    call    set_standing
+    mov     dword [screen_faction], 0
+    mov     dword [trade_fac], FAC_VILLAGERS
+    mov     edi, ebx
+    call    folk_interact
+    cmp     eax, ST_TRADE
+    jne     .fail
+    cmp     dword [screen_faction], FAC_CULT
+    jne     .fail
+    cmp     dword [trade_fac], FAC_CULT
+    jne     .fail
+    xor     eax, eax
+    jmp     .ret
+.fail:
+    mov     eax, 1
+.ret:
+    mov     ebx, eax
+    call    cleanup
+    mov     eax, ebx
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; A faction champion the player slays pays two relic shards besides its hoard; a guard pays none, and a champion that died
+; some other way (TNT, a rival: it is not defeated and comes back) pays none either
+; rbx = the folk
+test_champion_shards:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    call    world_clear
+    call    fixture
+    mov     dword [rpg_stats + STAT_XP_BONUS * 4], -100     ; kills give no XP: no level-up banner over the champion's
+    FOLK    FAC_BANDITS, ROLE_GUARD, FCLASS_BRUTE, 104.5, 100.5
+    test    eax, eax
+    js      .fail
+    mov     edi, eax
+    call    kill_folk
+    test    eax, eax
+    jz      .fail
+    cmp     word [rpg_state + RPGSAVE.shards], 0
+    jne     .fail
+    FOLK    FAC_CULT, ROLE_CHAMPION, FCLASS_ACOLYTE, 104.5, 100.5
+    test    eax, eax
+    js      .fail
+    mov     ebx, eax
+    mov     edi, ebx
+    call    folk_make_champion
+    mov     edi, ebx
+    call    kill_folk
+    test    eax, eax
+    jz      .fail
+    cmp     word [rpg_state + RPGSAVE.shards], 2
+    jne     .fail
+    call    mobs_clear
+    FOLK    FAC_CULT, ROLE_CHAMPION, FCLASS_ACOLYTE, 104.5, 100.5
+    test    eax, eax
+    js      .fail
+    mov     ebx, eax
+    mov     edi, ebx
+    call    folk_make_champion
+    mov     byte [combat_hit_flags], 0
+    mov     edi, ebx
+    mov     esi, 100000
+    xorps   xmm0, xmm0
+    xorps   xmm1, xmm1
+    call    mob_strike
+    mov     edi, ebx
+    call    mob_ptr
+    cmp     dword [rax + MOB.type], MOB_NONE
+    jne     .fail
+    cmp     word [rpg_state + RPGSAVE.shards], 2
+    jne     .fail
+    xor     eax, eax
+    jmp     .ret
+.fail:
+    mov     eax, 1
+.ret:
+    mov     ebx, eax
+    call    cleanup
+    mov     eax, ebx
+    add     rsp, 8
     pop     rbx
     pop     rbp
     ret

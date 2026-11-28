@@ -4,7 +4,7 @@ default rel
 
 global test_fall_damage, test_exhaustion_drains, test_regen_when_fed
 global test_damage_invulnerability, test_starvation_floor, test_sky_day_cycle
-global test_armor_reduces_damage
+global test_armor_reduces_damage, test_well_fed
 global test_breath_and_drowning, test_sleep_rules
 
 extern surv, survival_reset, survival_damage, survival_land, survival_exhaust, survival_step
@@ -17,6 +17,7 @@ extern mobs_clear, mob_spawn
 extern sleep_use_bed, sleep_step, sleep_cancel, sleep_active, sleep_fade
 extern boats, boat_riding, boats_clear, boats_mount
 extern banner_text, str_eq, hud_bubble_tiles
+extern combat_reset, combat_step, combat_stamina, combat_mana, rpg_stats, rpg_recompute
 
 section .rodata
 align 4
@@ -30,6 +31,10 @@ k_8_5:   dd 8.5
 k_1_0:   dd 1.0
 k_0_625: dd 0.625
 k_0_25:  dd 0.25
+k_0_75:  dd 0.75
+k_1_25:  dd 1.25
+k_7_5:   dd 7.5
+k_12_5:  dd 12.5
 
 section .bss
 align 4
@@ -863,6 +868,103 @@ test_sleep_rules:
     mov     [game_time], eax
     mov     eax, ebx
     add     rsp, 24
+    pop     rbx
+    pop     rbp
+    ret
+
+; regen_gain(edi food) -> xmm0 the stamina and xmm1 the mana one combat_step (not sprinting) gives at that food level,
+; from 10 stamina and 10 mana of a pool of 100, with no stamina regeneration bonus (a third of a point a step) and a mana
+; regeneration of 600 per second (10 a step)
+regen_gain:
+    push    rbp
+    mov     rbp, rsp
+    mov     [surv + SURVIVAL.food], edi
+    mov     dword [rpg_stats + STAT_MAX_STAMINA * 4], 100
+    mov     dword [rpg_stats + STAT_MAX_MANA * 4], 100
+    mov     dword [rpg_stats + STAT_STAMINA_REGEN * 4], 0
+    mov     dword [rpg_stats + STAT_MANA_REGEN * 4], 600
+    call    combat_reset
+    mov     dword [combat_stamina], __float32__(10.0)
+    mov     dword [combat_mana], __float32__(10.0)
+    xor     edi, edi
+    call    combat_step
+    movss   xmm0, [combat_stamina]
+    subss   xmm0, [k_10_0]
+    movss   xmm1, [combat_mana]
+    subss   xmm1, [k_10_0]
+    pop     rbp
+    ret
+
+; stamina and mana come back faster when well fed (food 18 or more) and slower when hungry (6 or less): one combat_step at food
+; 20, 10 and 5 gives gains in the ratio 1.25 : 1 : 0.75, for both; at the thresholds themselves (18 well fed, 17 not, 7 not,
+; 6 hungry) the mana gain is 12.5, 10, 10 and 7.5; in Creative hunger changes nothing
+; Frame: [rsp] the stamina gains at 20, 10 and 5 food, [rsp+12] the mana gains, [rsp+24] a scratch float
+test_well_fed:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 40
+    call    setup
+    mov     edi, 20
+    call    regen_gain
+    movss   [rsp], xmm0
+    movss   [rsp + 12], xmm1
+    mov     edi, 10
+    call    regen_gain
+    movss   [rsp + 4], xmm0
+    movss   [rsp + 16], xmm1
+    mov     edi, 5
+    call    regen_gain
+    movss   [rsp + 8], xmm0
+    movss   [rsp + 20], xmm1
+    movss   xmm0, [rsp]                 ; stamina: 1.25 : 1 : 0.75
+    divss   xmm0, [rsp + 4]
+    movss   [rsp + 24], xmm0
+    FNEAR   [rsp + 24], k_1_25
+    movss   xmm0, [rsp + 8]
+    divss   xmm0, [rsp + 4]
+    movss   [rsp + 24], xmm0
+    FNEAR   [rsp + 24], k_0_75
+    movss   xmm0, [rsp + 12]            ; mana: the same
+    divss   xmm0, [rsp + 16]
+    movss   [rsp + 24], xmm0
+    FNEAR   [rsp + 24], k_1_25
+    movss   xmm0, [rsp + 20]
+    divss   xmm0, [rsp + 16]
+    movss   [rsp + 24], xmm0
+    FNEAR   [rsp + 24], k_0_75
+    mov     edi, 18
+    call    regen_gain
+    movss   [rsp + 24], xmm1
+    FNEAR   [rsp + 24], k_12_5
+    mov     edi, 17
+    call    regen_gain
+    movss   [rsp + 24], xmm1
+    FNEAR   [rsp + 24], k_10_0
+    mov     edi, 7
+    call    regen_gain
+    movss   [rsp + 24], xmm1
+    FNEAR   [rsp + 24], k_10_0
+    mov     edi, 6
+    call    regen_gain
+    movss   [rsp + 24], xmm1
+    FNEAR   [rsp + 24], k_7_5
+    mov     dword [game_mode], MODE_CREATIVE
+    mov     edi, 20
+    call    regen_gain
+    movss   [rsp + 24], xmm1
+    FNEAR   [rsp + 24], k_10_0
+    xor     eax, eax
+    jmp     .out
+.fail:
+    mov     eax, 1
+.out:
+    mov     dword [game_mode], MODE_SURVIVAL
+    mov     ebx, eax
+    call    rpg_recompute               ; the stats regen_gain overwrote
+    call    combat_reset
+    mov     eax, ebx
+    add     rsp, 40
     pop     rbx
     pop     rbp
     ret

@@ -9,7 +9,7 @@ default rel
 global inv, inv_sel, craft_size, inv_container
 global inv_clear, inv_set_creative_default, inv_add, inv_add_dmg, inv_room_for, inv_held
 global inv_consume_held, inv_damage_held, inv_find_hotbar, inv_click
-global inv_close_screen, craft_update, inv_count, inv_remove_one, armor_points
+global inv_close_screen, craft_update, inv_count, inv_remove_one, inv_pay, armor_points
 global item_break_time, item_harvest_drop, item_attack_damage
 global recipes, recipes_end
 global special_arrow_recipes, special_arrow_recipes_end
@@ -445,6 +445,38 @@ inv_remove_one:
     mov     dword [rsi + rcx*4], 0
 .ok:
     mov     eax, 1
+    ret
+
+; inv_pay(edi id, esi n) -> eax 1 when the 36 slots hold n of that item: they are taken (the first stacks holding it
+; give them up). 0, and nothing taken, when they hold fewer. The one way coins (and any price) leave the pack: a
+; respec, the King's tribute, a trade, a reforge.
+; ebx = the item, r12d = how many are left to take
+inv_pay:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    mov     ebx, edi
+    mov     r12d, esi
+    call    inv_count                   ; (edi is still the item)
+    cmp     eax, r12d
+    jb      .no
+    test    r12d, r12d
+    jz      .yes
+.take:
+    mov     edi, ebx
+    call    inv_remove_one
+    dec     r12d
+    jnz     .take
+.yes:
+    mov     eax, 1
+    jmp     .ret
+.no:
+    xor     eax, eax
+.ret:
+    pop     r12
+    pop     rbx
+    pop     rbp
     ret
 
 ; inv_take_stack(edi id) -> eax the first of the 36 slots holding that item, taken whole (count

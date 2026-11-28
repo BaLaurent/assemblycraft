@@ -14,8 +14,10 @@ extern test_raycast_hit_forward, test_raycast_miss_beyond_reach, test_raycast_hi
 extern test_physics_land_on_floor, test_physics_wall_blocks
 extern test_physics_jump_clears_one_block, test_body_intersects_block
 extern test_inv_add_merges, test_inv_right_click_split, test_craft_planks_from_log
+extern test_inv_pay
 extern test_craft_tool_shapes, test_craft_shift_click_all, test_break_time_rules
 extern test_fall_damage, test_exhaustion_drains, test_regen_when_fed
+extern test_well_fed
 extern test_damage_invulnerability, test_starvation_floor, test_sky_day_cycle
 extern test_armor_reduces_damage
 extern test_saves_sanitize_name, test_saves_scan_rename_delete
@@ -29,6 +31,7 @@ extern test_mob_raycast_hits, test_mob_hurt_pig_drops_food, test_zombie_attacks_
 extern test_mob_spawn_rules, test_game_save_load_roundtrip, test_drops_fall_and_pickup
 extern test_arrow_hits_mob, test_explosion_breaks_blocks, test_creeper_explodes
 extern test_skeleton_shoots_player, test_mob_drops_by_type, test_rune_drops
+extern test_arrow_death_causes
 extern test_gun_reload_fills_magazine, test_gun_fire_cooldown_and_dry
 extern test_shotgun_spawns_six_pellets, test_bullet_hits_mob_and_stops
 extern test_rocket_explodes_on_impact, test_rifle_kills_zombie_point_blank
@@ -39,6 +42,7 @@ extern test_fx_explosion_spawns_and_expires, test_fx_debris_falls_and_bounces
 extern test_rpg_levels_and_points, test_rpg_skill_spend_rules, test_rpg_stats_from_paths_and_ranks
 extern test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards, test_trade_exchanges_items, test_prepared_save_load
 extern test_bounty_cycle, test_bounty_rune_every_fifth
+extern test_relic_buy
 extern test_boss_rematch, test_boss_challenge_refused, test_ending_arms_once
 extern test_spell_resolve, test_spell_ball, test_spell_pierce_chain, test_spell_laser, test_spell_nova_frost
 extern test_spell_phase, test_spell_multi_element, test_spell_seek, test_spell_boons, test_spell_arming
@@ -61,6 +65,7 @@ extern test_rpg_attributes_and_respec, test_rpg_keystones_and_caps
 extern test_respec_nothing_to_refund, test_gear_pick_base_archetype
 extern test_gear_decode_deterministic, test_gear_stats_and_powers
 extern test_gear_drops_and_chests, test_gear_jewelry_and_no_wear
+extern test_reforge
 extern test_damage_pipeline, test_status_effects, test_heavy_attack_and_speed
 extern test_player_statuses_and_defenses, test_new_abilities
 extern test_mob_levels_and_scaling, test_elite_affixes
@@ -78,6 +83,7 @@ extern test_new_blocks_tables, test_shapes_new
 extern test_game_rebase_trigger, test_saves_old_world_incompatible
 extern test_faction_tiers_and_caps, test_faction_kill_and_rivals, test_shrine_tribute, test_trade_tables
 extern test_path_standing
+extern test_trade_specialty, test_cult_trader_opens, test_champion_shards
 extern test_folk_spawn_and_weapons, test_folk_targets_and_standing, test_folk_rivals_fight
 extern test_folk_kill_reputation_and_drops, test_folk_projectiles, test_folk_interact_gates
 extern test_folk_travellers, test_camp_built_with_slots, test_camp_npcs_recreated
@@ -93,6 +99,7 @@ extern test_grimoire_tiles
 extern test_ui_nine_layout
 extern test_ability_bar_binding, test_archetype_titles, test_web_view_mapping
 extern test_sheet_sections
+extern test_trade_visible
 extern test_sfx_clean_edges, test_audio_pan, test_audio_caps_jitter_limiter
 extern test_audio_categories, test_audio_music_voices_reserved
 extern test_ambience_context, test_music_schedules, test_music_context
@@ -178,6 +185,7 @@ tests:
     TEST physics_jump_clears_one_block
     TEST body_intersects_block
     TEST inv_add_merges
+    TEST inv_pay
     TEST inv_right_click_split
     TEST craft_planks_from_log
     TEST craft_tool_shapes
@@ -192,6 +200,7 @@ tests:
     TEST fall_damage
     TEST exhaustion_drains
     TEST regen_when_fed
+    TEST well_fed
     TEST damage_invulnerability
     TEST starvation_floor
     TEST sky_day_cycle
@@ -216,6 +225,7 @@ tests:
     TEST explosion_breaks_blocks
     TEST creeper_explodes
     TEST skeleton_shoots_player
+    TEST arrow_death_causes
     TEST mob_drops_by_type
     TEST rune_drops
     TEST gun_reload_fills_magazine
@@ -263,6 +273,7 @@ tests:
     TEST quest_chain_progress_and_rewards
     TEST bounty_cycle
     TEST bounty_rune_every_fifth
+    TEST relic_buy
     TEST boss_rematch
     TEST boss_challenge_refused
     TEST ending_arms_once
@@ -306,6 +317,7 @@ tests:
     TEST gear_stats_and_powers
     TEST gear_drops_and_chests
     TEST gear_jewelry_and_no_wear
+    TEST reforge
     TEST damage_pipeline
     TEST status_effects
     TEST heavy_attack_and_speed
@@ -348,12 +360,15 @@ tests:
     TEST shrine_tribute
     TEST trade_tables
     TEST path_standing
+    TEST trade_specialty
     TEST folk_spawn_and_weapons
     TEST folk_targets_and_standing
     TEST folk_rivals_fight
     TEST folk_kill_reputation_and_drops
     TEST folk_projectiles
     TEST folk_interact_gates
+    TEST cult_trader_opens
+    TEST champion_shards
     TEST folk_travellers
     TEST camp_built_with_slots
     TEST camp_npcs_recreated
@@ -380,6 +395,7 @@ tests:
     TEST archetype_titles
     TEST web_view_mapping
     TEST sheet_sections
+    TEST trade_visible
     TEST sfx_clean_edges
     TEST audio_pan
     TEST audio_caps_jitter_limiter
@@ -549,6 +565,7 @@ section .rodata
     TESTNAME physics_jump_clears_one_block
     TESTNAME body_intersects_block
     TESTNAME inv_add_merges
+    TESTNAME inv_pay
     TESTNAME inv_right_click_split
     TESTNAME craft_planks_from_log
     TESTNAME craft_tool_shapes
@@ -563,6 +580,7 @@ section .rodata
     TESTNAME fall_damage
     TESTNAME exhaustion_drains
     TESTNAME regen_when_fed
+    TESTNAME well_fed
     TESTNAME damage_invulnerability
     TESTNAME starvation_floor
     TESTNAME sky_day_cycle
@@ -587,6 +605,7 @@ section .rodata
     TESTNAME explosion_breaks_blocks
     TESTNAME creeper_explodes
     TESTNAME skeleton_shoots_player
+    TESTNAME arrow_death_causes
     TESTNAME mob_drops_by_type
     TESTNAME rune_drops
     TESTNAME gun_reload_fills_magazine
@@ -634,6 +653,7 @@ section .rodata
     TESTNAME quest_chain_progress_and_rewards
     TESTNAME bounty_cycle
     TESTNAME bounty_rune_every_fifth
+    TESTNAME relic_buy
     TESTNAME boss_rematch
     TESTNAME boss_challenge_refused
     TESTNAME ending_arms_once
@@ -677,6 +697,7 @@ section .rodata
     TESTNAME gear_stats_and_powers
     TESTNAME gear_drops_and_chests
     TESTNAME gear_jewelry_and_no_wear
+    TESTNAME reforge
     TESTNAME damage_pipeline
     TESTNAME status_effects
     TESTNAME heavy_attack_and_speed
@@ -719,12 +740,15 @@ section .rodata
     TESTNAME shrine_tribute
     TESTNAME trade_tables
     TESTNAME path_standing
+    TESTNAME trade_specialty
     TESTNAME folk_spawn_and_weapons
     TESTNAME folk_targets_and_standing
     TESTNAME folk_rivals_fight
     TESTNAME folk_kill_reputation_and_drops
     TESTNAME folk_projectiles
     TESTNAME folk_interact_gates
+    TESTNAME cult_trader_opens
+    TESTNAME champion_shards
     TESTNAME folk_travellers
     TESTNAME camp_built_with_slots
     TESTNAME camp_npcs_recreated
@@ -751,6 +775,7 @@ section .rodata
     TESTNAME archetype_titles
     TESTNAME web_view_mapping
     TESTNAME sheet_sections
+    TESTNAME trade_visible
     TESTNAME sfx_clean_edges
     TESTNAME audio_pan
     TESTNAME audio_caps_jitter_limiter

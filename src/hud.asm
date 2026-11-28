@@ -14,7 +14,6 @@
 %include "gl.inc"
 default rel
 
-%define C_CHEAT         RGBA(255, 85, 85, 255)  ; the cheater mark: bright red on the dark world
 %define CHAT_LIFE_MS    10000           ; a chat line shows this long (ms) ...
 %define CHAT_FADE_MS    2000            ; ... and fades out over the last of it
 %define CHAT_BASE       72              ; the newest chat line is drawn this far over the bottom edge
@@ -79,11 +78,11 @@ s_hint_l:   db " (", 0
 s_prep_hint: db "  (an empty slot key prepares it)", 0
 ; mob status pips under the health bar: MOB timer offset, colour
 pip_tab:
-    dd MOB.burn_t, RGBA(255, 120, 30, 255)
-    dd MOB.chill_t, RGBA(120, 190, 255, 255)
-    dd MOB.shock_t, RGBA(255, 240, 80, 255)
-    dd MOB.poison_t, RGBA(110, 220, 70, 255)
-    dd MOB.bleed_t, RGBA(210, 30, 30, 255)
+    dd MOB.burn_t, C_BURN
+    dd MOB.chill_t, C_CHILL
+    dd MOB.shock_t, C_SHOCK
+    dd MOB.poison_t, C_POISON
+    dd MOB.bleed_t, C_BLEED
 f_feet_eps: dd 0.001                    ; the feet cell: a body resting on a floor may sit a hair under it
 ; vial palettes: the surface highlight, the body and the shaded underside of the liquid (the bodies are the theme's colours)
 pal_health:  dd RGBA(255, 132, 124, 255), C_BLOOD, RGBA(116, 18, 32, 255)
@@ -92,7 +91,9 @@ pal_stamina: dd RGBA(255, 234, 148, 255), C_STAMINA, RGBA(138, 98, 22, 255)
 pal_stamina_low: dd RGBA(255, 156, 116, 255), C_STAMINA_LOW, RGBA(108, 24, 18, 255)
 pal_xp:      dd RGBA(206, 250, 156, 255), C_XP, RGBA(50, 108, 36, 255)
 pal_hunger:  dd RGBA(244, 178, 104, 255), C_HUNGER, RGBA(104, 56, 22, 255)
-s_dbg_title: db "AssemblyCraft 0.14.0  ", 0
+pal_hunger_full: dd RGBA(255, 224, 150, 255), C_GOLD, RGBA(120, 84, 24, 255)      ; well fed (18 or more): gold
+pal_hunger_low: dd RGBA(214, 120, 96, 255), C_STAMINA_LOW, RGBA(96, 28, 20, 255)  ; hungry (6 or less): red
+s_dbg_title: db "AssemblyCraft ", AC_VERSION, "  ", 0
 s_cheater:  db "CHEATER", 0
 s_cheat_mark: db "[C]", 0
 s_dbg_fps:  db " fps", 0
@@ -282,12 +283,10 @@ hud_draw:
     mov     esi, r12d
     call    hud_gun
     call    hud_boss
-    mov     r13d, eax                   ; r13d = 1 when the boss bar is up (22 units tall)
-    imul    edi, eax, 22
+    mov     r13d, eax                   ; r13d = the height of the boss bar (0 when it is down)
+    mov     edi, eax
     call    hud_event_bar               ; the event's protected NPC under it (or at the top)
-    imul    edi, eax, 22
-    imul    ecx, r13d, 22
-    lea     edi, [rdi + rcx + 4]        ; quest tracker: top left, under the bars that are up,
+    lea     edi, [rax + r13 + 4]        ; quest tracker: top left, under the bars that are up,
 .tracker_y:
     cmp     dword [app_show_debug], 0
     je      .tracker
@@ -586,6 +585,7 @@ bar_tile:
 %define VIAL_GLASS_W    82              ; VIAL_W - 8: what the liquid can fill
 %define XP_VIAL_W       182
 %define XP_GLASS_W      174
+%define BOSS_BAR_H      26              ; a boss bar: the 14-high ribbon and the 11-high vial under it, and a unit of air
 
 ; hud_bars(edi x0, esi y0) -> eax y of the top of the left stack
 ; Over the hotbar, from the XP vial up: the health vial at the left and the hunger vial at the right, then the mana
@@ -630,7 +630,14 @@ hud_bars:
     lea     edi, [r12 + 92]             ; the hunger vial right of the health vial
     lea     esi, [r13 - 27]
     mov     edx, VIAL_W
-    lea     r8, [pal_hunger]
+    lea     r8, [pal_hunger]            ; gold when well fed (food 18 or more), red when hungry (6 or less)
+    lea     r10, [pal_hunger_full]
+    lea     r11, [pal_hunger_low]
+    mov     eax, [surv + SURVIVAL.food]
+    cmp     eax, FOOD_WELL_FED - 1
+    cmova   r8, r10                     ; (food is never negative: the unsigned compares are the ones the recompiler's tests cover)
+    cmp     eax, FOOD_HUNGRY + 1
+    cmovb   r8, r11
     lea     r9, [rsp + 8]
     call    vial_draw
     lea     r15d, [r13 - 40]            ; the third row is the top of the stack
@@ -737,9 +744,9 @@ hud_status_pips:
     jge     .pips
     sub     r14d, 10                    ; the bubbles take the row under them
 .pips:
-    PIP     combat_burn_t, RGBA(255, 120, 30, 255)
-    PIP     combat_chill_t, RGBA(120, 190, 255, 255)
-    PIP     combat_poison_t, RGBA(110, 220, 70, 255)
+    PIP     combat_burn_t, C_BURN
+    PIP     combat_chill_t, C_CHILL
+    PIP     combat_poison_t, C_POISON
     pop     r14
     pop     r13
     pop     r12
@@ -1039,51 +1046,6 @@ bar_px:
     xor     eax, eax
     ret
 
-; bar_draw(edi x, esi y, edx w, ecx h, r8d fill_w, r9d fill_rgba): a translucent black backing, the fill
-; from the left edge, then the NINE_BAR frame around them, (w + 2) x (h + 2) at (x - 1, y - 1)
-; ebx = x, r12d = y, r13d = h, r14d = fill width, r15d = fill colour; [rsp] w
-bar_draw:
-    push    rbp
-    mov     rbp, rsp
-    push    rbx
-    push    r12
-    push    r13
-    push    r14
-    push    r15
-    sub     rsp, 8
-    mov     ebx, edi
-    mov     r12d, esi
-    mov     [rsp], edx
-    mov     r13d, ecx
-    mov     r14d, r8d
-    mov     r15d, r9d
-    mov     r8d, RGBA(0, 0, 0, 160)
-    call    ui_rect                     ; edi, esi, edx, ecx are still x, y, w, h
-    test    r14d, r14d
-    jle     .frame
-    mov     edi, ebx
-    mov     esi, r12d
-    mov     edx, r14d
-    mov     ecx, r13d
-    mov     r8d, r15d
-    call    ui_rect
-.frame:
-    mov     edi, NINE_BAR
-    lea     esi, [rbx - 1]
-    lea     edx, [r12 - 1]
-    mov     ecx, [rsp]
-    add     ecx, 2
-    lea     r8d, [r13 + 2]
-    call    ui_nine
-    add     rsp, 8
-    pop     r15
-    pop     r14
-    pop     r13
-    pop     r12
-    pop     rbx
-    pop     rbp
-    ret
-
 ; hud_counter(edi value, esi max, rdx buf): "value/max" and a NUL into buf
 ; r12d = max
 hud_counter:
@@ -1122,11 +1084,11 @@ hud_counter:
     call    ui_rect
 %endmacro
 
-; vial_draw(edi x, esi y, edx w, ecx fill px, r8 palette (light, body, shade), r9 counter text): a horizontal glass vial,
+; vial_draw(edi x, esi y, edx w, ecx fill px, r8 palette (light, body, shade), r9 counter text or 0): a horizontal glass vial,
 ; w x 11 at (x, y): a dark outline with rounded corners, a brass cap and a divider at each end, the glass between them
 ; (w - 8 wide) with the liquid from the left (a bright surface row on top, the body, a shaded underside, a lit meniscus
 ; at its end), a gloss row over glass and liquid, graduation marks at a quarter, a half and three quarters, and the
-; counter centred inside in white with a dark outline so it reads on any liquid
+; counter, if any, centred inside in white with a dark outline so it reads on any liquid
 ; ebx = x, r12d = y, r13d = fill (then the text x), r14 = palette, r15 = text; [rsp] glass width, [rsp+4] w
 vial_draw:
     push    rbp
@@ -1196,6 +1158,8 @@ vial_draw:
     VRECTR  3, 1, 2, 9, C_GOLD
     VRECTR  3, 1, 2, 1, C_GOLD_TEXT
     VRECTR  3, 8, 2, 2, C_GOLD_DEEP
+    test    r15, r15
+    jz      .done                       ; no counter
     mov     rdi, r15
     mov     esi, 1
     call    ui_text_width
@@ -1224,6 +1188,7 @@ vial_draw:
     mov     ecx, WHITE
     mov     r8d, 1
     call    ui_text_ink
+.done:
     add     rsp, 8
     pop     r15
     pop     r14
@@ -1885,8 +1850,9 @@ mob_dist_sq:
 
 ; hud_mobs(): things pinned to mobs with world_to_ui: over every hostile mob (a folk fighter that
 ; counts as hostile too: mob_is_hostile) that was hurt lately (MOB.bar) or is elite, within 24
-; blocks, a health bar (elites get a gold frame, a marked mob a red one around it), "Lv N" over the
-; bar, an elite's affix names over that, and a 3 x 3 pip under the bar for each status; and over
+; blocks, a health bar (glass and liquid like the health vial's; elites get a gold frame, a marked
+; mob a red one around it), "Lv N" over the bar, an elite's affix names over that, and a 3 x 3 pip
+; under the bar for each status; and over
 ; every folk within 10 blocks its name plate (folk_name in the colour of its faction's tier, a
 ; champion's in gold, " (asleep)" after it while it sleeps), over its bar and the lines above it
 ; when it has one
@@ -1938,7 +1904,7 @@ hud_mobs:
     sub     esi, 2
     mov     edx, 22
     mov     ecx, 4
-    mov     r8d, RGBA(0, 0, 0, 160)
+    mov     r8d, C_VIAL_GLASS
     call    ui_rect
     test    r14d, r14d
     jz      .frame
@@ -1947,8 +1913,15 @@ hud_mobs:
     mov     esi, [rsp + 20]
     dec     esi
     mov     edx, r14d
-    mov     ecx, 2
-    mov     r8d, RGBA(230, 40, 40, 255)
+    mov     ecx, 1
+    mov     r8d, [pal_health]           ; the liquid as the health vial draws it: a lit surface row ...
+    call    ui_rect
+    mov     edi, [rsp + 16]
+    sub     edi, 10
+    mov     esi, [rsp + 20]
+    mov     edx, r14d
+    mov     ecx, 1
+    mov     r8d, C_BLOOD                ; ... over the body
     call    ui_rect
 .frame:
     cmp     dword [rbx + MOB.elite], 0
@@ -1959,7 +1932,7 @@ hud_mobs:
     sub     esi, 2
     mov     edx, 22
     mov     ecx, 4
-    mov     r8d, RGBA(255, 200, 60, 255)
+    mov     r8d, C_ELITE
     call    ui_frame
 .mark:
     cmp     dword [rbx + MOB.mark_t], 0
@@ -1970,7 +1943,7 @@ hud_mobs:
     sub     esi, 3
     mov     edx, 24
     mov     ecx, 6
-    mov     r8d, RGBA(230, 40, 40, 255)
+    mov     r8d, C_BLOOD
     call    ui_frame                    ; 1 px outside the bar's backing
 .level:
     mov     dword [rsp + 32], 0x0020764C ; "Lv " and the NUL
@@ -1979,7 +1952,7 @@ hud_mobs:
     call    i32_to_str
     mov     byte [rax], 0
     mov     ecx, RGBA(200, 200, 200, 255)
-    mov     eax, RGBA(255, 200, 80, 255)
+    mov     eax, C_ELITE
     cmp     dword [rbx + MOB.elite], 0
     cmovne  ecx, eax
     lea     rdi, [rsp + 32]
@@ -2108,8 +2081,8 @@ hud_mobs:
     pop     rbp
     ret
 
-; hud_boss() -> eax 1 when the boss bar is up: a living boss within 48 blocks, its name on a ribbon over
-; a framed red bar across the top of the screen
+; hud_boss() -> eax BOSS_BAR_H when the boss bar is up (a living boss within 48 blocks: its name on a ribbon over a
+; red vial across the top of the screen), else 0
 hud_boss:
     push    rbp
     mov     rbp, rsp
@@ -2146,15 +2119,15 @@ hud_boss:
     lea     rsi, [s_boss]
     xor     edx, edx                    ; the ribbon hangs from the top edge
     call    hud_mob_bar
-    mov     eax, 1
+    mov     eax, BOSS_BAR_H
 .ret:
     add     rsp, 8
     pop     rbx
     pop     rbp
     ret
 
-; hud_mob_bar(rdi mob, rsi name, edx top): the name on a ribbon hanging 14 units from `top` over a framed red
-; health bar (182 x 5) at top + 15, centred on the screen
+; hud_mob_bar(rdi mob, rsi name, edx top): the name on a ribbon hanging 14 units from `top` over a vial of the mob's
+; health (no counter; the XP vial's width) at top + 15, centred on the screen; together BOSS_BAR_H tall
 ; rbx = the mob, r12d = top
 hud_mob_bar:
     push    rbx
@@ -2170,24 +2143,24 @@ hud_mob_bar:
     cvtsi2ss xmm0, dword [rbx + MOB.health]
     cvtsi2ss xmm1, dword [rbx + MOB.max_health]
     maxss   xmm1, xmm0
-    mov     edi, 182
+    mov     edi, XP_GLASS_W
     call    bar_px
-    mov     r8d, eax
+    mov     ecx, eax
     mov     edi, [ui_w]
     shr     edi, 1
     sub     edi, 91
-    lea     esi, [r12 + 15]             ; the frame starts under the 14-high ribbon
-    mov     edx, 182
-    mov     ecx, 5
-    mov     r9d, C_BLOOD
-    call    bar_draw
+    lea     esi, [r12 + 15]             ; the vial starts under the 14-high ribbon
+    mov     edx, XP_VIAL_W
+    lea     r8, [pal_health]
+    xor     r9d, r9d
+    call    vial_draw
     add     rsp, 8
     pop     r12
     pop     rbx
     ret
 
-; hud_event_bar(edi top) -> eax 1 when the protected NPC's bar is up: an event is running (COUNTDOWN..AMBUSH), its
-; protected folk lives and is within 64 blocks; its name on a ribbon over its red bar, from `top` down
+; hud_event_bar(edi top) -> eax BOSS_BAR_H when the protected NPC's bar is up (an event is running (COUNTDOWN..AMBUSH), its
+; protected folk lives and is within 64 blocks; its name on a ribbon over its red vial, from `top` down), else 0
 ; rbx = the mob, r12d = top; frame: the name (48 bytes)
 hud_event_bar:
     push    rbp
@@ -2222,7 +2195,7 @@ hud_event_bar:
     mov     rsi, rsp
     mov     edx, r12d
     call    hud_mob_bar
-    mov     eax, 1
+    mov     eax, BOSS_BAR_H
     jmp     .ret
 .none:
     xor     eax, eax

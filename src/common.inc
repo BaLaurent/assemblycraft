@@ -10,6 +10,9 @@ extern syscall_stub
 
 section .note.GNU-stack noalloc noexec nowrite progbits
 
+; the release this source builds: the title screen, the F3 screen and the Windows archive name show it
+%define AC_VERSION "0.15.0"
+
 ; one more in a saturating counter (the run counters, bounties, shards): it stops at its maximum. Plain
 ; cmp / inc forms: tools/x86rc translates no sbb and no 16-bit add to memory.
 %macro SAT_INC_D 1                      ; the dword at %1 (a memory operand without its size)
@@ -401,7 +404,7 @@ struc SKBMP
 endstruc                                ; 24
 
 ; 0.13 looks: entities are skin models and item icons are 32x32 cells (ICON32_Y0, SKIN_Y0 above), so the tiles
-; that depicted mobs, folk, the boss, the player's arm and the items are gone. Free atlas tiles: 32..42, 64..72,
+; that depicted mobs, folk, the boss, the player's arm and the items are gone. Free atlas tiles: 32..42, 49..53, 64..72,
 ; 74..76, 78, 80..137, 173..179, 203..207, 216, 225, 304..323, 357..362, 368..373. Kept: 73, 77, 79 (the arrows'
 ; steel, fletching and brass: arrows.asm; the muzzle flash: gunmodel.asm), 138 (a stat glyph) and the block, HUD, UI
 ; and ability tiles.
@@ -422,9 +425,8 @@ endstruc                                ; 24
 %define TILE_TNT_SIDE      46
 %define TILE_TNT_TOP       47
 %define TILE_HEART_FULL    48
-%define TILE_HEART_HALF    49
-%define TILE_HEART_EMPTY   50
-; tiles 51..53 were the drumstick icons of the old hunger bar (the hunger vial replaced them): unused
+; tiles 49..53 are unused: the half and empty hearts and the drumstick icons of the old bars (the health and hunger vials
+; replaced them)
 %define TILE_ARMOR_FULL    54
 %define TILE_ARMOR_HALF    55
 %define TILE_ARMOR_EMPTY   56
@@ -576,6 +578,8 @@ endstruc                                ; 24
 %define CAUSE_LAST      17
 %define MAX_BREATH      600             ; steps of air under water
 %define MAX_FOOD        20              ; the hunger vial's maximum (the food points a full stomach holds)
+%define FOOD_WELL_FED   18              ; this much food or more: health returns, stamina and mana come back faster, the vial is gold
+%define FOOD_HUNGRY     6               ; this much or less: no sprinting, stamina and mana come back slower, the vial is red
 %define MAX_BOATS       16
 %define MAX_PLANES      4
 %define PLANE_SEATS     4               ; 0 pilot, 1 left gunner, 2 right gunner, 3 tail gunner
@@ -644,8 +648,9 @@ endstruc                                ; 24
 %define MAX_ARROWS      96
 
 %define OWNER_PLAYER    0               ; ARROWENT.owner
-%define OWNER_MONSTER   1
-%define OWNER_FOLK      2               ; + faction
+%define OWNER_MONSTER   1               ; a skeleton's arrow
+%define OWNER_BOSS      2               ; the Fallen King's volley
+%define OWNER_FOLK      3               ; + faction
 %define PROJ_ARROW      0               ; ARROWENT.kind
 %define PROJ_BULLET     1
 %define PROJ_ROCKET     2
@@ -1487,6 +1492,13 @@ endstruc
 %if TRADEOFFER_size != 16
 %error "TRADEOFFER must be 16 bytes"
 %endif
+
+; a relic a leader sells for shards (quests.asm relic_tab): the item and its price
+struc RELIC
+    .id:   resd 1
+    .cost: resd 1
+endstruc
+%define NUM_RELICS 8                    ; four legendary weapons, four legendary jewels
 
 ; a site (village, dungeon, crypt, camp); lo/hi = inclusive trigger box. Absolute coordinates in
 ; region_plan's output, local ones in the runtime cache sites[]

@@ -1,5 +1,5 @@
 ; gear.asm - rolled gear: affixes, rarities, names and tooltips, the stats and legendary powers of
-; what the player has equipped, loot rolls, mob drops and chest loot.
+; what the player has equipped, loot rolls, mob drops, chest loot and the reforge a trader sells.
 ;
 ; A gear item (item_gear != GK_NONE) carries its whole roll in the stack's dmg word:
 ;     bits 14..15 rarity (RAR_COMMON .. RAR_EPIC), bits 10..13 tier (0..15), bits 0..9 seed.
@@ -13,7 +13,7 @@ default rel
 global affix_tab
 global gear_affixes, gear_rarity, gear_rarity_color, gear_name
 global gear_add_stats, gear_powers, gear_has_power
-global gear_make, gear_roll, gear_tier_for_level, gear_pick_base
+global gear_make, gear_roll, gear_tier_for_level, gear_pick_base, gear_reforge_cost, gear_reforge
 global gear_drop_from_mob, gear_fill_chest, item_tooltip, gear_equipped_for, gear_stack_worn
 
 extern item_gear, item_legendary, item_names, item_attack, item_armor_points
@@ -810,6 +810,56 @@ gear_tier_for_level:
     mov     ecx, 15
     cmp     eax, ecx
     cmova   eax, ecx
+    ret
+
+; gear_reforge_cost(edi id, esi dmg) -> eax the coins a trader asks to roll the affixes of a stack again: 4 x (tier + 1) x
+; (rarity + 1) for a magic or better gear stack (its rarity bits are not 0), 0 for anything else. Leaf.
+gear_reforge_cost:
+    mov     edi, edi
+    xor     eax, eax
+    cmp     edi, NUM_ITEMS
+    jae     .ret
+    lea     rcx, [item_gear]
+    cmp     byte [rcx + rdi], 0
+    je      .ret                        ; not gear
+    mov     ecx, esi
+    shr     ecx, GEAR_RARITY_SHIFT
+    and     ecx, 3
+    jz      .ret                        ; a common stack has no affixes to roll again
+    mov     eax, esi
+    shr     eax, GEAR_TIER_SHIFT
+    and     eax, 15
+    inc     eax                         ; tier + 1
+    inc     ecx                         ; rarity + 1
+    imul    eax, ecx
+    shl     eax, 2
+.ret:
+    ret
+
+; gear_reforge(edi dmg) -> eax the same stack rolled again: its rarity and tier bits and a new seed, 1 + r % 1023, never
+; the old one (so the affixes change). The seed comes from the stream of the gear rolls (gr_next).
+; ebx = the rarity and tier bits, r12d = the old seed
+gear_reforge:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    movzx   ebx, di
+    mov     r12d, ebx
+    and     r12d, GEAR_SEED_MASK
+    and     ebx, 0xFFFF & ~GEAR_SEED_MASK
+.roll:
+    call    gr_next
+    xor     edx, edx
+    mov     ecx, 1023
+    div     ecx
+    inc     edx                         ; 1 .. 1023
+    cmp     edx, r12d
+    je      .roll
+    lea     eax, [rbx + rdx]
+    pop     r12
+    pop     rbx
+    pop     rbp
     ret
 
 ; gear_pick_base(edi tier, esi archetype 0..5) -> eax item id

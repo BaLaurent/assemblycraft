@@ -2199,7 +2199,7 @@ boss_volley:
     mulss   xmm2, [c_volley_muzzle]
     addss   xmm2, [rsp + 8]
     mov     esi, [rsp + 64]
-    mov     edi, OWNER_MONSTER          ; fired by a mob
+    mov     edi, OWNER_BOSS             ; fired by the Fallen King: a player it kills was crushed by him, not shot by a skeleton
     xor     edx, edx                    ; cannot be picked up
     mov     ecx, PROJ_ARROW
     xor     r8d, r8d

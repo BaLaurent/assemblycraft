@@ -1,5 +1,5 @@
 ; rpgscreens.asm - the RPG screens: the grimoire (skill web), character sheet, a trader's offers,
-; the elder's quest dialog, a faction leader's word and a shrine's tribute. Immediate mode
+; the elder's quest dialog (and its Relics page), a faction leader's word and a shrine's tribute. Immediate mode
 ; like invscreen.asm / menus.asm: every screen_*() runs once per frame after ui_begin (app.asm
 ; draw_frame), reads ui_input / frame_input and changes state with app_goto. A screen that acts
 ; returns at once, so one click never reaches two widgets.
@@ -23,14 +23,15 @@ default rel
 global screen_skills, screen_character, screen_trade, screen_dialog
 global screen_shrine, screen_leader, screen_event, web_node_xy, web_pick, sheet_build, sheet_section, sheet_sec
 global panel_begin, wrap_next, s_px, s_py
+global trade_visible
 
 extern ui_w, ui_h, ui_mx, ui_my, ui_input, frame_input, settings, app_entered
 extern ui_rect, ui_frame, ui_panel, ui_text, ui_text_width, ui_text_ink, ui_text_ink_centered
 extern ui_nine, ui_nine_tint, ui_line, ui_clip, ui_unclip, ui_ribbon, ui_book
 extern ui_button, ui_item_icon, ui_tile_icon, ui_tooltip
 extern app_goto, key_name, hud_banner_paint, audio_play, ui_icon9, ui_item_icon_tint
-extern item_names, item_gear, inv_count, i32_to_str, str_append, armor_effective
-extern surv, surv_max_health, combat_weapon_preview, gear_tier_for_level
+extern item_names, item_gear, inv_count, inv_held, inv_pay, i32_to_str, str_append, armor_effective
+extern surv, surv_max_health, combat_weapon_preview, gear_tier_for_level, gear_reforge_cost, gear_reforge
 extern rpg_state, rpg_stats, rpg_level, rpg_points, rpg_rank
 extern rpg_spend, rpg_stat_info, rpg_format_stat, rpg_recompute
 extern rpg_attr, rpg_attr_points, rpg_spend_attr, rpg_attr_info, rpg_attr_desc
@@ -39,7 +40,7 @@ extern rpg_web_node, rpg_reachable, web_edges, web_edge_count, rpg_title, rpg_ar
 extern rpg_ability_learned, rpg_ability_info, rpg_bar_ability, rpg_bar_set
 extern quests_current, quests_progress, quests_accept, quests_can_complete, quests_complete
 extern boss_challenge_cost, boss_challenge_can, boss_challenge, world_header
-extern trade_offer, trade_can, trade_execute, trade_count, trade_title
+extern trade_offer, trade_can, trade_locked, trade_execute, trade_count, trade_title, relic_tab, relic_buy
 extern screen_faction, faction_names, faction_standing, faction_tier, faction_tier_color
 extern faction_rivals, faction_champion_defeated, faction_tribute, faction_wanted
 extern tier_names, champion_names
@@ -77,10 +78,24 @@ extern events_accept, events_offer_kind, ev_kind_waves, ev_kind_rep
 %define SH_UTILITY  0xF2
 %define SH_END      0xFF
 
-%define TR_W        220                 ; trade panel: TR_BASE + TR_ROW per offer high (225 for 10)
+%define SH_TITLE_Y  6                   ; the left page, from its top: the title (scale 2; 4 lower at scale 1), "Level N", the
+%define SH_LEVEL_Y  23                  ; attribute points, the relic shards, then the four attribute cards and the vitals plate
+%define SH_ATTR_Y   32
+%define SH_SHARD_Y  41
+%define SH_CARD_Y   53
+%define SH_PLATE_Y  154
+
+%define TR_W        220                 ; trade panel: TR_BASE + TR_ROW per offer shown + TR_REFORGE high (the offers shown: trade_visible)
 %define TR_TOP      11                  ; ... its first row this far under the page top (the ribbon hangs above)
 %define TR_BASE     15
 %define TR_ROW      21
+%define TR_REFORGE  24                  ; the strip under the rows that holds the Reforge button ...
+%define TR_REFORGE_W 172                ; ... as wide as its longest label ("Reforge: hold magic gear", 161 units of ink) needs
+%define TR_SLACK    17                  ; screen height the page leaves free: 7 over it (the ribbon), 10 under it (the coins note)
+%define TR_BTN_X    162                 ; a row's Trade button ...
+%define TR_BTN_W    50
+%define TR_LOCK_X   136                 ; ... and the wider one of a specialty row the player has not earned ("Allies only")
+%define TR_LOCK_W   76
 %define DL_W        260                 ; elder and faction leader panel
 %define DL_H        144
 %define TB_W        260                 ; shrine panel
@@ -94,6 +109,7 @@ section .rodata
 align 4
 attr_tiles:     db TILE_ATTR_STR, TILE_ATTR_DEX, TILE_ATTR_INT, TILE_ATTR_VIT
 f_click:        dd 0.6                  ; click volume, as ui.asm's buttons
+f_vol_coin:     dd 0.7                  ; the coin sound of a reforge
 sheet_tab_geom: db 4, 56, 60, 56, 116, 46     ; the section tabs: x in the page, width (the labels are 49, 49, 40 wide)
 web_dims_tab:   db 3, 7, 5, 10, 11, 22, 14, 28  ; web_dims: pick half, frame size by zoom * 2 + path
 web_label_dy:   db 17, 17, -25, -25, -25       ; web_draw_compass, by archetype - 1: the name's y from its path node centre
@@ -125,7 +141,7 @@ align 8
 sheet_head:     dq s_offense, s_defense, s_utility
 
 s_level_sep:    db " - Level ", 0
-s_points:       db "Points: ", 0
+s_points:       db "Skill points: ", 0
 s_attr_points:  db "Attribute points: ", 0
 s_slash:        db "/", 0
 s_colon_sp:     db ": ", 0
@@ -175,6 +191,13 @@ s_respec:       db "Respec: ", 0
 s_coins_sfx:    db " coins", 0
 s_rematch:      db "Rematch: ", 0
 s_king_waits:   db "The King waits", 0
+s_back:         db "Back", 0
+s_relics:       db "Relics", 0
+s_shards:       db "Shards: ", 0
+s_buy:          db "Buy", 0
+s_allies:       db "Allies only", 0
+s_reforge_held: db "Reforge held: ", 0
+s_reforge_none: db "Reforge: hold magic gear", 0
 s_leader_sfx:   db " Leader", 0
 s_shrine_sfx:   db " Shrine", 0
 s_standing:     db "Standing: ", 0
@@ -233,10 +256,12 @@ s_px:           resd 1                  ; panel origin of the screen being drawn
 s_py:           resd 1
 sheet_scroll:   resd 1                  ; first listed row of the character sheet's stat list
 sheet_tab:      resd 1                  ; its section: 0 offense, 1 defense, 2 utility
+trade_scroll:   resd 1                  ; the first offer shown of a trader's table that does not fit the screen
+dialog_page:    resd 1                  ; a leader's dialog: 0 the quests, 1 the relics
 sheet_hover:    resd 1                  ; the attribute card under the mouse, or -1
 sheet_sec:      resb 32                 ; the stat ids of the section being drawn (sheet_section)
 hdr_buf:        resb 64                 ; "<title> - Level N" / "<Faction> Leader" / "Wanted: <item>"
-pts_buf:        resb 32                 ; "Points: N" / "Attribute points: N"
+pts_buf:        resb 32                 ; "Skill points: N" / "Attribute points: N"
 coin_buf:       resb 32                 ; "Coins: N" / "Progress: p/c" / "Standing: N (Tier)" / counts / summary lines
 fmt_buf:        resb 48                 ; one formatted stat
 sheet_rows:     resb 64                 ; the stat list's visible rows (sheet_build)
@@ -1919,10 +1944,10 @@ vital_row:
     LEAVE_FRAME 8
 
 ; sheet_left(): the character sheet's left page (origin s_px / s_py): the title (rpg_title, large when it fits),
-; "Level N", the attribute points, four attribute cards (icon, name, points spent, a "+" box that spends a point,
+; "Level N", the attribute points, the relic shards, four attribute cards (icon, name, points spent, a "+" box that spends a point,
 ; Shift up to five) and the dark vitals plate (health, armor with the damage it stops, the held weapon's hit,
 ; crit hit and attack rate). sheet_hover = the attribute whose card is under the mouse, else -1.
-; Locals: [rsp] points in the attribute, [rsp+4] attribute points left, [rsp+12] combat_weapon_preview {hit,
+; Locals: [rsp] points in the attribute, [rsp+4] attribute points left, [rsp+8] shards, [rsp+12] combat_weapon_preview {hit,
 ; crit hit, attacks per 10 s}
 sheet_left:
     ENTER_FRAME 40
@@ -1935,11 +1960,11 @@ sheet_left:
     mov     esi, 2
     call    ui_text_width
     mov     ebx, 2                      ; scale 2 when the title fits the page, else 1 a little lower
-    mov     r15d, 8
+    mov     r15d, SH_TITLE_Y
     cmp     eax, SH_TITLEW
     jbe     .title
     mov     ebx, 1
-    mov     r15d, 12
+    mov     r15d, SH_TITLE_Y + 4
 .title:
     mov     rdi, r14
     lea     esi, [r12 + SH_LW / 2]
@@ -1952,7 +1977,7 @@ sheet_left:
     call    rpg_level
     APPN    eax
     mov     byte [r15], 0
-    TXTC    hdr_buf, r12, SH_LW / 2, r13, 26, C_INK
+    TXTC    hdr_buf, r12, SH_LW / 2, r13, SH_LEVEL_Y, C_INK
     call    rpg_attr_points
     mov     [rsp + 4], eax
     lea     r15, [pts_buf]
@@ -1961,17 +1986,32 @@ sheet_left:
     mov     byte [r15], 0
     lea     rdi, [pts_buf]
     lea     esi, [r12 + SH_LW / 2]
-    lea     edx, [r13 + 38]
+    lea     edx, [r13 + SH_ATTR_Y]
     mov     ecx, C_INK_SOFT
     mov     eax, C_RUBRIC
     cmp     dword [rsp + 4], 0
     cmovg   ecx, eax                    ; red while there are points to spend
     mov     r8d, 1
     call    ui_text_ink_centered
+    movzx   eax, word [rpg_state + RPGSAVE.shards]
+    mov     [rsp + 8], eax
+    lea     r15, [coin_buf]             ; "Shards: N", soft while there are none
+    APPZ    s_shards
+    APPN    dword [rsp + 8]
+    mov     byte [r15], 0
+    lea     rdi, [coin_buf]
+    lea     esi, [r12 + SH_LW / 2]
+    lea     edx, [r13 + SH_SHARD_Y]
+    mov     ecx, C_INK_SOFT
+    mov     eax, C_INK
+    cmp     dword [rsp + 8], 0
+    cmovg   ecx, eax
+    mov     r8d, 1
+    call    ui_text_ink_centered
     xor     ebx, ebx
 .attr:
     imul    r14d, ebx, 25
-    lea     r14d, [r14 + r13 + 50]      ; card y
+    lea     r14d, [r14 + r13 + SH_CARD_Y] ; card y
     lea     edi, [r12 + 8]
     mov     esi, r14d
     mov     edx, 140
@@ -2058,7 +2098,7 @@ sheet_left:
     ; ---- the vitals plate
     mov     edi, NINE_TOOLTIP
     lea     esi, [r12 + 8]
-    lea     edx, [r13 + 152]
+    lea     edx, [r13 + SH_PLATE_Y]
     mov     ecx, 140
     mov     r8d, 64
     call    ui_nine
@@ -2069,7 +2109,7 @@ sheet_left:
     APPZ    s_slash
     APPN    dword [surv_max_health]
     mov     byte [r15], 0
-    lea     edi, [r13 + 158]
+    lea     edi, [r13 + SH_PLATE_Y + 6]
     mov     esi, TILE_HEART_FULL
     lea     rdx, [s_v_health]
     lea     rcx, [coin_buf]
@@ -2083,7 +2123,7 @@ sheet_left:
     APPN    eax
     APPZ    s_armor_close
     mov     byte [r15], 0
-    lea     edi, [r13 + 169]
+    lea     edi, [r13 + SH_PLATE_Y + 17]
     mov     esi, TILE_ARMOR_FULL
     lea     rdx, [s_v_armor]
     lea     rcx, [coin_buf]
@@ -2091,7 +2131,7 @@ sheet_left:
     lea     r15, [coin_buf]
     APPN    dword [rsp + 12]
     mov     byte [r15], 0
-    lea     edi, [r13 + 180]
+    lea     edi, [r13 + SH_PLATE_Y + 28]
     mov     esi, -1
     lea     rdx, [s_v_hit]
     lea     rcx, [coin_buf]
@@ -2099,7 +2139,7 @@ sheet_left:
     lea     r15, [coin_buf]
     APPN    dword [rsp + 16]
     mov     byte [r15], 0
-    lea     edi, [r13 + 191]
+    lea     edi, [r13 + SH_PLATE_Y + 39]
     mov     esi, -1
     lea     rdx, [s_v_crit]
     lea     rcx, [coin_buf]
@@ -2118,7 +2158,7 @@ sheet_left:
     add     r15, 2
     APPZ    s_per_s
     mov     byte [r15], 0
-    lea     edi, [r13 + 202]
+    lea     edi, [r13 + SH_PLATE_Y + 50]
     mov     esi, -1
     lea     rdx, [s_v_attacks]
     lea     rcx, [coin_buf]
@@ -2367,25 +2407,175 @@ screen_character:
 
 ; ---- traders -------------------------------------------------------------------------------------
 
-; screen_trade(): the current trader's trade_count offers (trade_open picked the table) as "give -> get" rows
-; with a Trade button each (enabled while trade_can), on a page under a ribbon with the trade_title; the page
-; is as high as its rows. The coins in the pack hang on a note over the page's bottom right edge. Hovering an
-; icon names the item, or for a gear offer says what it rolls.
-; Locals: [rsp] item id under the mouse (0 = none), [rsp+4] trade_can of the row, [rsp+8] 1 when
-; that icon is the "get" side
+; trade_visible() -> eax how many offers the page shows at once: all of the open table's while they fit the screen,
+; else as many rows as fit between the ribbon and the strip and the coins note (the wheel scrolls the rest), at least
+; 3. Leaf.
+trade_visible:
+    mov     eax, [ui_h]
+    sub     eax, TR_BASE + TR_REFORGE + TR_SLACK
+    mov     ecx, 3
+    cmp     eax, 3 * TR_ROW
+    jl      .count
+    xor     edx, edx
+    mov     ecx, TR_ROW
+    div     ecx
+    mov     ecx, eax                    ; the rows that fit
+.count:
+    mov     eax, [trade_count]
+    cmp     eax, ecx
+    cmova   eax, ecx
+    ret
+
+; trade_bar(edi shown): a table with more offers than the page shows gets a thin bar on the right edge of its rows: a
+; faint track as high as the rows and a thumb as long as the share of the offers shown (at least 6 units), as far down
+; as the share of the offers that lie above the window
+; ebx = the track's height, r12d = the thumb's height, r13d = its offset; frame: [rsp] the offers shown
+trade_bar:
+    ENTER_FRAME 8
+    mov     [rsp], edi
+    imul    ebx, edi, TR_ROW
+    mov     edi, [s_px]
+    add     edi, TR_W - 6
+    mov     esi, [s_py]
+    add     esi, TR_TOP
+    mov     edx, 2
+    mov     ecx, ebx
+    mov     r8d, C_LOCKED
+    call    ui_rect
+    mov     eax, ebx
+    imul    eax, [rsp]
+    xor     edx, edx
+    div     dword [trade_count]
+    mov     ecx, 6
+    cmp     eax, ecx
+    cmovb   eax, ecx
+    mov     r12d, eax
+    mov     eax, ebx
+    imul    eax, [trade_scroll]
+    xor     edx, edx
+    div     dword [trade_count]
+    mov     ecx, ebx
+    sub     ecx, r12d
+    cmp     eax, ecx
+    cmova   eax, ecx
+    mov     r13d, eax
+    mov     edi, [s_px]
+    add     edi, TR_W - 6
+    mov     esi, [s_py]
+    add     esi, TR_TOP
+    add     esi, r13d
+    mov     edx, 2
+    mov     ecx, r12d
+    mov     r8d, C_GOLD_DEEP
+    call    ui_rect
+    LEAVE_FRAME 8
+
+; trade_strip(edi shown): the Reforge button in the strip under the `shown` rows (at the page's left, TR_REFORGE_W wide):
+; "Reforge held: <price> coins" while the selected hotbar stack is magic or better gear (gear_reforge_cost), enabled
+; while the pack holds the coins - a click takes them (inv_pay) and rolls the stack's affixes again (gear_reforge: the
+; same rarity and tier, a new seed) - else "Reforge: hold magic gear", disabled
+; ebx = the rows shown, r12 = the held ITEMSTACK, r13d = the price, r14d = enabled, r15 = write cursor
+trade_strip:
+    ENTER_FRAME 8
+    mov     ebx, edi
+    call    inv_held
+    mov     r12, rax
+    movzx   edi, byte [r12 + ITEMSTACK.id]
+    movzx   esi, word [r12 + ITEMSTACK.dmg]
+    call    gear_reforge_cost
+    mov     r13d, eax
+    xor     r14d, r14d
+    lea     r15, [row_buf]
+    test    r13d, r13d
+    jz      .none
+    APPZ    s_reforge_held
+    APPN    r13d
+    APPZ    s_coins_sfx
+    mov     byte [r15], 0
+    mov     edi, GOLD_COIN
+    call    inv_count
+    cmp     eax, r13d
+    setae   al
+    movzx   r14d, al
+    jmp     .draw
+.none:
+    APPZ    s_reforge_none
+    mov     byte [r15], 0
+.draw:
+    lea     rdi, [row_buf]
+    mov     esi, [s_px]
+    add     esi, 8
+    imul    edx, ebx, TR_ROW
+    add     edx, [s_py]
+    add     edx, TR_BASE
+    mov     ecx, TR_REFORGE_W
+    mov     r8d, r14d
+    call    ui_button
+    test    eax, eax
+    jz      .ret
+    mov     edi, GOLD_COIN
+    mov     esi, r13d
+    call    inv_pay
+    test    eax, eax
+    jz      .ret
+    movzx   edi, word [r12 + ITEMSTACK.dmg]
+    call    gear_reforge
+    mov     [r12 + ITEMSTACK.dmg], ax
+    mov     edi, SND_COIN
+    movss   xmm0, [f_vol_coin]
+    call    audio_play
+.ret:
+    LEAVE_FRAME 8
+
+; screen_trade(): the current trader's offers (trade_open picked the table) as "give -> get" rows with a Trade button
+; each (enabled while trade_can; a specialty row the player has not earned says "Allies only" on a wider disabled
+; button), on a page under a ribbon with the trade_title, and the Reforge strip under them (trade_strip). A table too
+; long for the screen shows trade_visible rows: the wheel over them scrolls and a thin bar (trade_bar) shows where the
+; window is. The coins in the pack hang on a note over the page's bottom right edge. Hovering an icon names the item,
+; or for a gear offer says what it rolls.
+; Locals: [rsp] item id under the mouse (0 = none), [rsp+4] trade_can of the row, [rsp+8] 1 when that icon is the
+; "get" side, [rsp+12] the first offer shown, [rsp+16] the one after the last, [rsp+20] how many are shown
+; r12d, r13d = page origin, ebx = the offer, r14d = its row's y, r15 = its TRADEOFFER*
 screen_trade:
     ENTER_FRAME 24
+    cmp     dword [app_entered], 0
+    je      .seen
+    mov     dword [trade_scroll], 0     ; every visit starts at the top of the list
+.seen:
     call    close_check
     test    eax, eax
     jnz     .ret
+    call    trade_visible
+    mov     [rsp + 20], eax
     mov     edi, TR_W
-    imul    esi, [trade_count], TR_ROW
-    add     esi, TR_BASE
+    imul    esi, eax, TR_ROW
+    add     esi, TR_BASE + TR_REFORGE
     mov     rdx, [trade_title]
     call    panel_begin
     mov     r12d, [s_px]
     mov     r13d, [s_py]
     mov     dword [rsp], 0
+    lea     edi, [r12 + 4]              ; the wheel over the rows scrolls them
+    lea     esi, [r13 + TR_TOP]
+    mov     edx, TR_W - 8
+    imul    ecx, [rsp + 20], TR_ROW
+    call    hit
+    mov     ecx, [trade_scroll]
+    test    eax, eax
+    jz      .clamp
+    sub     ecx, [ui_input + UIINPUT.scroll]    ; wheel up scrolls towards the top
+.clamp:
+    mov     eax, [trade_count]
+    sub     eax, [rsp + 20]             ; the largest first offer: the window stays full
+    xor     edx, edx
+    cmp     ecx, eax
+    cmovg   ecx, eax
+    test    ecx, ecx
+    cmovs   ecx, edx
+    mov     [trade_scroll], ecx
+    mov     [rsp + 12], ecx
+    add     ecx, [rsp + 20]
+    mov     [rsp + 16], ecx
     lea     r15, [coin_buf]             ; the note: "Coins: N", 4 units over the page's bottom edge
     APPZ    s_coins
     mov     edi, GOLD_COIN
@@ -2398,8 +2588,8 @@ screen_trade:
     lea     ebx, [rax + 3]              ; note width: the ink + 4
     lea     r15d, [r12 + TR_W - 12]
     sub     r15d, ebx                   ; note x
-    imul    r14d, [trade_count], TR_ROW
-    lea     r14d, [r14 + r13 + TR_BASE - 4] ; note y
+    imul    r14d, [rsp + 20], TR_ROW
+    lea     r14d, [r14 + r13 + TR_BASE + TR_REFORGE - 4] ; note y
     mov     edi, NINE_NOTE
     mov     esi, r15d
     mov     edx, r14d
@@ -2412,9 +2602,11 @@ screen_trade:
     mov     ecx, C_INK
     mov     r8d, 1
     call    ui_text_ink
-    xor     ebx, ebx
+    mov     ebx, [rsp + 12]             ; the first offer shown
 .row:
-    imul    eax, ebx, TR_ROW
+    mov     eax, ebx
+    sub     eax, [rsp + 12]
+    imul    eax, eax, TR_ROW
     lea     r14d, [rax + r13 + TR_TOP]  ; row y
     mov     edi, ebx
     call    trade_offer
@@ -2484,10 +2676,18 @@ screen_trade:
     mov     ecx, C_INK
     mov     r8d, 1
     call    ui_text_ink
+    mov     edi, ebx
+    call    trade_locked
     lea     rdi, [s_trade]
-    lea     esi, [r12 + 162]
+    lea     esi, [r12 + TR_BTN_X]
+    mov     ecx, TR_BTN_W
+    test    eax, eax
+    jz      .button
+    lea     rdi, [s_allies]             ; a specialty row the player has not earned: a wider disabled button says so
+    lea     esi, [r12 + TR_LOCK_X]
+    mov     ecx, TR_LOCK_W
+.button:
     mov     edx, r14d
-    mov     ecx, 50
     mov     r8d, [rsp + 4]
     call    ui_button
     test    eax, eax
@@ -2496,8 +2696,16 @@ screen_trade:
     call    trade_execute
 .next:
     inc     ebx
-    cmp     ebx, [trade_count]
+    cmp     ebx, [rsp + 16]
     jb      .row
+    mov     eax, [trade_count]
+    cmp     eax, [rsp + 20]
+    jbe     .no_bar
+    mov     edi, [rsp + 20]
+    call    trade_bar
+.no_bar:
+    mov     edi, [rsp + 20]
+    call    trade_strip
     mov     eax, [rsp]                  ; item tooltip, like the inventory screens
     test    eax, eax
     jz      .ret
@@ -2535,15 +2743,27 @@ screen_trade:
 
 ; screen_dialog(): the current quest of the chain (rpg.asm's quest state) with Accept / Complete /
 ; Leave, on a page under the ribbon "Elder" (the village Elder, screen_faction 0) or "<Faction>
-; Leader": every faction leader gives the one quest chain of the world, and after it the bounties. Once the
-; King has fallen a second row offers his rematch for a tribute ("Rematch: <cost> coins", or "The King waits"
-; while it is paid).
+; Leader": every faction leader gives the one quest chain of the world, and after it the bounties. A second
+; row of buttons opens the Relics page (dialog_relics) and, once the King has fallen, offers his rematch for a
+; tribute ("Rematch: <cost> coins", or "The King waits" while it is paid).
 ; Locals: [rsp] quest accepted, [rsp+4] progress
 screen_dialog:
     ENTER_FRAME 24
+    cmp     dword [app_entered], 0
+    je      .seen
+    mov     dword [dialog_page], 0      ; every visit opens on the quests
+.seen:
     call    close_check
     test    eax, eax
     jnz     .ret
+    cmp     dword [dialog_page], 0
+    je      .quests
+    call    dialog_relics
+    test    eax, eax
+    jnz     .ret
+    mov     r13d, [s_py]
+    jmp     .banner
+.quests:
     lea     rdx, [s_elder]
     mov     eax, [screen_faction]
     test    eax, eax
@@ -2606,7 +2826,13 @@ screen_dialog:
     mov     r8d, 1
     call    ui_text_ink
 .buttons:
-    ; after the chain, once the King has fallen: his rematch for a tribute, on a second row
+    ; the second row: the Relics page (left) and, after the chain once the King has fallen, his rematch for a tribute (right)
+    BTN     s_relics, r12, 8, r13, 116, 118
+    test    eax, eax
+    jz      .king
+    mov     dword [dialog_page], 1
+    jmp     .ret
+.king:
     cmp     byte [rpg_state + RPGSAVE.quest], NUM_QUESTS
     jb      .first_row
     cmp     byte [world_header + WORLDHDR.boss_tier], 0
@@ -2669,6 +2895,117 @@ screen_dialog:
     cmp     edi, eax
     cmovl   edi, eax
     call    hud_banner_paint
+.ret:
+    LEAVE_FRAME 24
+
+; dialog_relics() -> eax 1 when a relic was bought or Back was clicked (the caller returns at once), else 0: the Relics
+; page of a leader's dialog, on a page as big as the quests' under the ribbon "Relics": "Shards: N" and the NUM_RELICS
+; relics of relic_tab in two columns of four (the weapons on the left, the jewels on the right), each an icon, its price
+; in shards (rubric while the player has too few) and a Buy button (relic_buy); hovering an icon names the relic; Back
+; returns to the quests
+; ebx = the relic, r12d, r13d = panel origin, r14d = its cell's x; frame: [rsp] item under the mouse (0 = none),
+; [rsp+4] the shards, [rsp+8] the row's y, [rsp+12] the price, [rsp+16] the item
+dialog_relics:
+    ENTER_FRAME 24
+    mov     edi, DL_W
+    mov     esi, DL_H
+    lea     rdx, [s_relics]
+    call    panel_begin
+    mov     r12d, [s_px]
+    mov     r13d, [s_py]
+    mov     dword [rsp], 0
+    movzx   eax, word [rpg_state + RPGSAVE.shards]
+    mov     [rsp + 4], eax
+    lea     r15, [coin_buf]             ; "Shards: N"
+    APPZ    s_shards
+    APPN    dword [rsp + 4]
+    mov     byte [r15], 0
+    TXTL    coin_buf, r12, 8, r13, 12, C_INK
+    xor     ebx, ebx
+.relic:
+    mov     eax, ebx
+    and     eax, 3
+    imul    eax, eax, 22
+    lea     eax, [rax + r13 + 28]       ; the rows at 28, 50, 72 and 94
+    mov     [rsp + 8], eax
+    lea     r14d, [r12 + 8]             ; the weapons in the left column, the jewels in the right one
+    lea     ecx, [r12 + 134]
+    cmp     ebx, 4
+    cmovae  r14d, ecx
+    imul    ecx, ebx, RELIC_size
+    lea     rdx, [relic_tab]
+    mov     eax, [rdx + rcx + RELIC.id]
+    mov     [rsp + 16], eax
+    mov     eax, [rdx + rcx + RELIC.cost]
+    mov     [rsp + 12], eax
+    mov     edi, [rsp + 16]             ; the icon, and its name while the mouse is over it
+    mov     esi, r14d
+    mov     edx, [rsp + 8]
+    add     edx, 2
+    mov     ecx, 16
+    call    ui_item_icon
+    mov     edi, r14d
+    mov     esi, [rsp + 8]
+    add     esi, 2
+    mov     edx, 16
+    mov     ecx, 16
+    call    hit
+    test    eax, eax
+    jz      .price
+    mov     eax, [rsp + 16]
+    mov     [rsp], eax
+.price:
+    mov     edi, [rsp + 12]             ; the price, rubric while the shards fall short
+    lea     rsi, [coin_buf]
+    call    i32_to_str
+    mov     byte [rax], 0
+    mov     ecx, C_INK
+    mov     eax, C_RUBRIC
+    mov     edx, [rsp + 4]
+    cmp     edx, [rsp + 12]
+    cmovb   ecx, eax
+    lea     rdi, [coin_buf]
+    lea     esi, [r14 + 20]
+    mov     edx, [rsp + 8]
+    add     edx, 6
+    mov     r8d, 1
+    call    ui_text_ink
+    mov     eax, [rsp + 4]              ; Buy: enabled with enough shards
+    cmp     eax, [rsp + 12]
+    setae   al
+    movzx   r8d, al
+    lea     rdi, [s_buy]
+    lea     esi, [r14 + 64]
+    mov     edx, [rsp + 8]
+    mov     ecx, 50
+    call    ui_button
+    test    eax, eax
+    jz      .next
+    mov     edi, [rsp + 16]
+    call    relic_buy
+    mov     eax, 1
+    jmp     .ret
+.next:
+    inc     ebx
+    cmp     ebx, NUM_RELICS
+    jb      .relic
+    BTN     s_back, r12, 71, r13, 118, 118
+    test    eax, eax
+    jz      .tip
+    mov     dword [dialog_page], 0
+    mov     eax, 1
+    jmp     .ret
+.tip:
+    mov     eax, [rsp]                  ; the name of the relic under the mouse
+    test    eax, eax
+    jz      .none
+    lea     rcx, [item_names]
+    mov     rdi, [rcx + rax*8]
+    test    rdi, rdi
+    jz      .none
+    call    ui_tooltip
+.none:
+    xor     eax, eax
 .ret:
     LEAVE_FRAME 24
 

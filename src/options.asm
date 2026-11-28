@@ -95,22 +95,22 @@ s_b_chat:       db "Chat", 0
 s_b_players:    db "Player list", 0
 s_b_vehicle:    db "Vehicle view", 0
 s_b_cast:       db "Cast spell", 0
-s_b_rune_ball:  db "Ball rune", 0
-s_b_rune_laser: db "Laser rune", 0
-s_b_rune_nova:  db "Nova rune", 0
-s_b_rune_phase: db "Phase rune", 0
-s_b_rune_dash:  db "Dash rune", 0
-s_b_rune_fire:  db "Fire rune", 0
-s_b_rune_frost: db "Frost rune", 0
-s_b_rune_shock: db "Shock rune", 0
-s_b_rune_poison: db "Poison rune", 0
-s_b_rune_burst: db "Burst rune", 0
-s_b_rune_pierce: db "Pierce rune", 0
-s_b_rune_seek:  db "Seek rune", 0
-s_b_rune_chain: db "Chain rune", 0
-s_b_rune_heal:  db "Heal rune", 0
-s_b_rune_haste: db "Haste rune", 0
-s_b_rune_feather: db "Feather rune", 0
+s_b_rune_ball:  db "Ball Rune", 0
+s_b_rune_laser: db "Laser Rune", 0
+s_b_rune_nova:  db "Nova Rune", 0
+s_b_rune_phase: db "Phase Rune", 0
+s_b_rune_dash:  db "Dash Rune", 0
+s_b_rune_fire:  db "Fire Rune", 0
+s_b_rune_frost: db "Frost Rune", 0
+s_b_rune_shock: db "Shock Rune", 0
+s_b_rune_poison: db "Poison Rune", 0
+s_b_rune_burst: db "Burst Rune", 0
+s_b_rune_pierce: db "Pierce Rune", 0
+s_b_rune_seek:  db "Seek Rune", 0
+s_b_rune_chain: db "Chain Rune", 0
+s_b_rune_heal:  db "Heal Rune", 0
+s_b_rune_haste: db "Haste Rune", 0
+s_b_rune_feather: db "Feather Rune", 0
 align 8
 bind_labels:    dq s_b_forward, s_b_back, s_b_left, s_b_right, s_b_jump
                 dq s_b_sneak, s_b_sprint, s_b_inventory, s_b_fly, s_b_reload

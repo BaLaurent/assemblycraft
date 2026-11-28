@@ -4,7 +4,7 @@ default rel
 
 global surv, surv_max_health
 global armor_effective, survival_reset, survival_damage, survival_land, survival_exhaust
-global survival_step, survival_eat_step, survival_can_sprint, survival_dot
+global survival_step, survival_eat_step, survival_can_sprint, survival_dot, survival_regen_mult
 
 extern game_mode, settings, player
 extern audio_play, inv_held, inv_consume_held, armor_points
@@ -22,6 +22,8 @@ k_0_2:     dd 0.2
 k_0_6:     dd 0.6
 k_0_7:     dd 0.7
 k_1:       dd 1.0
+k_0_75:    dd 0.75                     ; hungry: stamina and mana come back at this much of the usual rate (survival_regen_mult)
+k_1_25:    dd 1.25                     ; well fed: at this much of it
 k_3:       dd 3.0
 k_4:       dd 4.0
 k_eye:     dd 1.62                      ; head height above the feet
@@ -363,7 +365,7 @@ survival_step:
 .drain_done:
     movss   [surv + SURVIVAL.exhaustion], xmm0
     ; 4. regeneration while well fed
-    cmp     dword [surv + SURVIVAL.food], 18
+    cmp     dword [surv + SURVIVAL.food], FOOD_WELL_FED
     jl      .no_regen
     mov     eax, [surv_max_health]
     cmp     [surv + SURVIVAL.health], eax
@@ -574,9 +576,27 @@ survival_can_sprint:
     cmp     dword [game_mode], MODE_CREATIVE
     je      .yes
     xor     eax, eax
-    cmp     dword [surv + SURVIVAL.food], 6
+    cmp     dword [surv + SURVIVAL.food], FOOD_HUNGRY
     setg    al
     ret
 .yes:
     mov     eax, 1
+    ret
+
+; survival_regen_mult() -> xmm0 how fast stamina and mana come back: 1.25 when well fed (FOOD_WELL_FED or more food),
+; 0.75 when hungry (FOOD_HUNGRY or less), else 1; always 1 in Creative. Leaf: only xmm0 and eax change.
+survival_regen_mult:
+    movss   xmm0, [k_1]
+    cmp     dword [game_mode], MODE_CREATIVE
+    je      .ret
+    mov     eax, [surv + SURVIVAL.food]
+    cmp     eax, FOOD_WELL_FED
+    jl      .not_fed
+    movss   xmm0, [k_1_25]
+    ret
+.not_fed:
+    cmp     eax, FOOD_HUNGRY
+    jg      .ret
+    movss   xmm0, [k_0_75]
+.ret:
     ret

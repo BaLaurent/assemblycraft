@@ -718,7 +718,7 @@ drops_of:
     jnz     .l
     ret
 
-; arrow_stats() -> eax live arrows, edx 1 when every one is a mob's with damage 4, xmm0 the spread
+; arrow_stats() -> eax live arrows, edx 1 when every one is the Fallen King's (OWNER_BOSS) with damage 4, xmm0 the spread
 ; of their z velocities (max - min)
 arrow_stats:
     xor     eax, eax
@@ -731,7 +731,7 @@ arrow_stats:
     cmp     dword [rcx + ARROWENT.live], 0
     je      .next
     inc     eax
-    cmp     dword [rcx + ARROWENT.owner], 1
+    cmp     dword [rcx + ARROWENT.owner], OWNER_BOSS
     jne     .bad
     cmp     dword [rcx + ARROWENT.damage], 4
     je      .ok

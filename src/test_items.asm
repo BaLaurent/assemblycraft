@@ -8,10 +8,10 @@ global test_craft_tool_shapes, test_craft_shift_click_all, test_break_time_rules
 global test_craft_advanced_recipes, test_break_tiers, test_inv_click_armor_containers
 global test_recipe_fill_and_sets, test_recipe_fits_grid, test_furnace_book_fill
 global test_new_blocks_tables, test_shrine_block_tables, test_terrain_blocks_tables
-global test_grimoire_tiles, test_attach_craft
+global test_grimoire_tiles, test_attach_craft, test_inv_pay
 
 extern inv, inv_sel, craft_size, inv_container, game_mode
-extern inv_count, inv_remove_one, armor_points, inv_damage_held
+extern inv_count, inv_remove_one, inv_pay, armor_points, inv_damage_held
 extern inv_clear, inv_add, inv_click, craft_update
 extern recipes, recipes_end, recipe_sets, recipe_fits, recipe_fill
 extern item_break_time, item_harvest_drop
@@ -1732,3 +1732,53 @@ test_attach_craft:
     pop     rbx
     pop     rbp
     ret
+
+; inv_pay(id, n): takes n of the item and answers 1 when the pack holds them (they may lie in several stacks); short by
+; one, it answers 0 and takes nothing; paying 0 always works and moves nothing
+test_inv_pay:
+    push    rbp
+    mov     rbp, rsp
+    TEST_INIT
+    ADD     GOLD_COIN, 70                   ; two stacks: 64 and 6
+    mov     edi, GOLD_COIN
+    mov     esi, 71                         ; short by one
+    call    inv_pay
+    test    eax, eax
+    jnz     .fail
+    mov     edi, GOLD_COIN
+    call    inv_count
+    cmp     eax, 70
+    jne     .fail                           ; nothing was taken
+    mov     edi, GOLD_COIN
+    xor     esi, esi                        ; nothing to pay
+    call    inv_pay
+    cmp     eax, 1
+    jne     .fail
+    mov     edi, GOLD_COIN
+    call    inv_count
+    cmp     eax, 70
+    jne     .fail
+    mov     edi, GOLD_COIN
+    mov     esi, 65                         ; more than the first stack holds
+    call    inv_pay
+    cmp     eax, 1
+    jne     .fail
+    mov     edi, GOLD_COIN
+    call    inv_count
+    cmp     eax, 5
+    jne     .fail
+    mov     edi, GOLD_COIN
+    mov     esi, 5                          ; exactly what is left
+    call    inv_pay
+    cmp     eax, 1
+    jne     .fail
+    mov     edi, GOLD_COIN
+    call    inv_count
+    test    eax, eax
+    jnz     .fail
+    mov     edi, GOLD_COIN
+    mov     esi, 1                          ; and now there is nothing
+    call    inv_pay
+    test    eax, eax
+    jnz     .fail
+    RETURN_OK

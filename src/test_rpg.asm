@@ -5,7 +5,7 @@ default rel
 
 global test_rpg_levels_and_points, test_rpg_skill_spend_rules, test_rpg_stats_from_paths_and_ranks
 global test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards, test_prepared_save_load
-global test_trade_exchanges_items, test_bounty_cycle, test_bounty_rune_every_fifth
+global test_trade_exchanges_items, test_bounty_cycle, test_bounty_rune_every_fifth, test_relic_buy
 global test_boss_rematch, test_boss_challenge_refused, test_ending_arms_once
 global test_rpg_attributes_and_respec, test_rpg_keystones_and_caps
 global test_archetype_titles, test_marksman_path_and_dex, test_special_ammo_gating
@@ -33,7 +33,7 @@ extern quests_on_kill, quests_on_dungeon_cleared, quests_on_boss_killed
 extern bounty_roll, bounty_info, bounty_tab, worldgen_set_seed
 extern boss_challenge_can, boss_challenge, boss_level, structures_crypt_wakes, structures_boss_tier_up
 extern structures_boss_reward, ending_timer, net_role
-extern trade_offer, trade_can, trade_execute, trade_open, trade_count
+extern trade_offer, trade_can, trade_execute, trade_open, trade_count, relic_buy
 extern rng_seed, rng_next, gear_pick_base
 
 %define R_LEVEL   rpg_state + RPGSAVE.level
@@ -313,7 +313,7 @@ s_skirmisher: db "Skirmisher", 0
 s_duelist:  db "Duelist", 0
 s_warden:   db "Warden", 0
 s_nightblade: db "Nightblade", 0
-s_migrated: db "Classes became one grimoire: skill points refunded", 0
+s_migrated: db "Paths replaced classes: skill points refunded", 0
 s_grenadier: db "Grenadier", 0
 s_spellslinger: db "Spellslinger", 0
 s_sharpshooter: db "Sharpshooter", 0
@@ -3593,8 +3593,10 @@ test_trade_exchanges_items:
     cmp     [rax + 12], ecx
     jne     .fail
     inc     r12d
-    cmp     r12d, [trade_count]
+    cmp     r12d, 10                        ; the first ten rows are the 0.9 Merchant's ...
     jb      .offers
+    cmp     dword [trade_count], 13         ; ... the specialty rows follow them
+    jne     .fail
     mov     edi, [trade_count]              ; one past the last row
     call    trade_offer
     test    rax, rax
@@ -3716,6 +3718,59 @@ test_trade_exchanges_items:
     call    rolled_ok
     test    eax, eax
     jnz     .fail
+    TEST_END
+
+; relic_buy: 12 shards buy a legendary weapon, 8 a legendary jewel: the shards go and one piece of the tier of the level
+; (RAR_RARE bits, a seed) joins the pack; too few shards, or an item that is no relic, buy nothing and cost nothing; with
+; a full pack the piece falls at the player's feet
+test_relic_buy:
+    TEST_BEGIN
+    USE_PATH 0, 10                          ; level 10: gear tier 3
+    mov     word [rpg_state + RPGSAVE.shards], 12
+    CALL1   relic_buy, KINGS_BLADE, 1
+    cmp     word [rpg_state + RPGSAVE.shards], 0
+    jne     .fail
+    HAVE    KINGS_BLADE, 1
+    mov     edi, KINGS_BLADE
+    call    stack_dmg
+    mov     edi, eax
+    mov     esi, 3
+    call    rolled_ok
+    test    eax, eax
+    jnz     .fail
+    mov     edi, KINGS_BLADE
+    call    stack_dmg
+    shr     eax, GEAR_RARITY_SHIFT
+    cmp     eax, RAR_RARE
+    jne     .fail
+    mov     word [rpg_state + RPGSAVE.shards], 7    ; a jewel costs 8
+    CALL1   relic_buy, PHOENIX_RING, 0
+    cmp     word [rpg_state + RPGSAVE.shards], 7
+    jne     .fail
+    HAVE    PHOENIX_RING, 0
+    mov     word [rpg_state + RPGSAVE.shards], 8
+    CALL1   relic_buy, PHOENIX_RING, 1
+    cmp     word [rpg_state + RPGSAVE.shards], 0
+    jne     .fail
+    HAVE    PHOENIX_RING, 1
+    mov     word [rpg_state + RPGSAVE.shards], 11   ; a weapon costs 12
+    CALL1   relic_buy, ARCHMAGE_STAFF, 0
+    cmp     word [rpg_state + RPGSAVE.shards], 11
+    jne     .fail
+    mov     word [rpg_state + RPGSAVE.shards], 100  ; what is no relic is not for sale
+    CALL1   relic_buy, IRON_SWORD, 0
+    cmp     word [rpg_state + RPGSAVE.shards], 100
+    jne     .fail
+    HAVE    IRON_SWORD, 0
+    call    inv_clear                       ; a full pack: the piece falls at the feet
+    lea     rdi, [inv]
+    mov     ecx, INV_SLOTS
+    mov     eax, COBBLE | (64 << 8)
+    rep     stosd
+    mov     word [rpg_state + RPGSAVE.shards], 12
+    CALL1   relic_buy, SHADOW_FANG, 1
+    HAVE    SHADOW_FANG, 0
+    CALL1   find_drop, SHADOW_FANG, 1
     TEST_END
 
 test_special_ammo_gating:

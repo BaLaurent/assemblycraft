@@ -28,7 +28,6 @@ extern saves_scan, saves_delete, saves_rename, fmt_ago
 extern str_append, str_copy, str_eq, parse_u32, fnv1a
 extern app_title_msg, app_leave_world, net_role, net_peers, net_host_info, net_leave
 
-%define C_DEATH         RGBA(80, 0, 0, 120)     ; the red veil over the world behind the death page
 %define C_LOADING       (C_UMBER | 0xFF000000)  ; C_UMBER made opaque: the frame cleared behind must not tint it
 
 ; ---- drawing macros (xbase / ybase are 64-bit registers holding a GUI coordinate) ------
@@ -111,7 +110,7 @@ f_zero:         dd 0.0
 
 t_title:        db "ASSEMBLYCRAFT", 0
 t_subtitle:     db "x86-64 assembly edition", 0
-t_version:      db "AssemblyCraft 0.12.1", 0
+t_version:      db "AssemblyCraft ", AC_VERSION, 0
 t_singleplayer: db "Singleplayer", 0
 t_multiplayer:  db "Multiplayer", 0
 t_settings:     db "Settings...", 0
@@ -171,13 +170,13 @@ c_spider:       db "You were slain by a Spider", 0
 c_fire:         db "You burned to death", 0
 c_boss:         db "You were crushed by the Fallen King", 0
 c_poison:       db "You succumbed to poison", 0
-c_drown:        db "Drowned", 0
-c_f_vil:        db "Slain by the Villagers", 0      ; CAUSE_FOLK + faction
-c_f_ban:        db "Slain by Bandits", 0
-c_f_cult:       db "Slain by the Ashen Cult", 0
-c_f_beast:      db "Slain by Beastfolk", 0
-c_f_stone:      db "Slain by Stonekin", 0
-c_player:       db "Slain by another player", 0
+c_drown:        db "You drowned", 0
+c_f_vil:        db "You were slain by the Villagers", 0     ; CAUSE_FOLK + faction
+c_f_ban:        db "You were slain by the Bandits", 0
+c_f_cult:       db "You were slain by the Ashen Cult", 0
+c_f_beast:      db "You were slain by the Beastfolk", 0
+c_f_stone:      db "You were slain by the Stonekin", 0
+c_player:       db "You were slain by another player", 0
 
 m_rename_fail:  db "Could not rename the world", 0
 m_delete_fail:  db "Could not delete the world", 0

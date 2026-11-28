@@ -4,7 +4,7 @@ default rel
 
 global test_arrow_hits_mob, test_explosion_breaks_blocks, test_creeper_explodes
 global test_skeleton_shoots_player, test_mob_drops_by_type, test_rune_drops
-global test_tnt_thrown_by_blast, test_tnt_falls, test_skill_arrows_ignore_hurt_window
+global test_tnt_thrown_by_blast, test_tnt_falls, test_skill_arrows_ignore_hurt_window, test_arrow_death_causes
 
 extern arrows, arrows_clear, arrows_spawn, arrows_step
 extern primed, tnt_clear, tnt_prime, tnt_step, explode_at
@@ -12,7 +12,7 @@ extern mobs, mobs_clear, mobs_step, mob_spawn, mob_hurt
 extern mob_count_type
 extern drops, drops_clear, mob_drops
 extern player, body_init, rng_seed, world_clear, world_set, world_get
-extern game_mode, game_time, settings, surv, survival_reset, inv_clear, rpg_stats
+extern game_mode, game_time, settings, surv, survival_reset, inv_clear, rpg_stats, combat_reset
 
 section .rodata
 align 4
@@ -35,6 +35,9 @@ k_four:   dd 4.0
 k_16:     dd 16.0                      ; 4 blocks, squared
 k_11_01:  dd 11.01
 k_10_99:  dd 10.99
+k_14_5:   dd 14.5
+k_12:     dd 12.0
+k_30:     dd 30.0
 
 section .bss
 alignb 4
@@ -368,6 +371,87 @@ test_skeleton_shoots_player:
 .ret:
     mov     ebx, eax
     call    cleanup
+    mov     eax, ebx
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; arrow_kill(edi owner) -> eax the death cause of the player that a lethal arrow of that owner (flying +z at him from 2 blocks
+; away at 30 blocks per second) kills, 0 when he lives
+; ebx = the owner, then the steps left
+arrow_kill:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    mov     ebx, edi
+    call    world_clear
+    call    fixture
+    call    combat_reset
+    call    reset_player
+    SETF    [player + BODY.x], 16.5
+    SETF    [player + BODY.y], 11.0
+    SETF    [player + BODY.z], 16.5
+    movss   xmm0, [k_16_5]
+    movss   xmm1, [k_12]
+    movss   xmm2, [k_14_5]
+    xorps   xmm3, xmm3
+    xorps   xmm4, xmm4
+    movss   xmm5, [k_30]
+    mov     edi, ebx
+    mov     esi, 100                    ; far more than any health
+    xor     edx, edx
+    xor     ecx, ecx                    ; PROJ_ARROW
+    xor     r8d, r8d
+    call    arrows_spawn
+    test    eax, eax
+    js      .lived
+    mov     ebx, 20
+.step:
+    call    arrows_step
+    cmp     dword [surv + SURVIVAL.dead], 0
+    jne     .dead
+    dec     ebx
+    jnz     .step
+.lived:
+    xor     eax, eax
+    jmp     .ret
+.dead:
+    mov     eax, [surv + SURVIVAL.death_cause]
+.ret:
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; a lethal arrow kills with the cause of whoever shot it: a skeleton's the skeleton's, the Fallen King's volley (OWNER_BOSS)
+; CAUSE_BOSS, a folk's CAUSE_FOLK + its faction
+test_arrow_death_causes:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    mov     edi, OWNER_MONSTER
+    call    arrow_kill
+    cmp     eax, CAUSE_SKELETON
+    jne     .fail
+    mov     edi, OWNER_BOSS
+    call    arrow_kill
+    cmp     eax, CAUSE_BOSS
+    jne     .fail
+    mov     edi, OWNER_FOLK + FAC_STONEKIN
+    call    arrow_kill
+    cmp     eax, CAUSE_FOLK + FAC_STONEKIN
+    jne     .fail
+    xor     ebx, ebx
+    jmp     .out
+.fail:
+    mov     ebx, 1
+.out:
+    call    cleanup
+    call    survival_reset
+    call    combat_reset
     mov     eax, ebx
     add     rsp, 8
     pop     rbx

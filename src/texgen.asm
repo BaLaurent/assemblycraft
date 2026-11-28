@@ -668,10 +668,8 @@ texgen_build:
     cmp     r10d, 10
     jb      .crk_stage
 
-    ; ---- 48..53 HUD hearts and food (9x9 bitmaps, no rng) ----
+    ; ---- 48 the heart of the character sheet, 54..56 the armor icons (9x9 bitmaps, no rng; tiles 49..53 are free) ----
     HUD     48, heart_bmp, heart_pal_full, heart_pal_empty, 9
-    HUD     49, heart_bmp, heart_pal_full, heart_pal_empty, 5
-    HUD     50, heart_bmp, heart_pal_full, heart_pal_empty, 0
     HUD     54, armor_bmp, armor_pal_full, armor_pal_empty, 9
     HUD     55, armor_bmp, armor_pal_full, armor_pal_empty, 5
     HUD     56, armor_bmp, armor_pal_full, armor_pal_empty, 0

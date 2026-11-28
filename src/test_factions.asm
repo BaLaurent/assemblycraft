@@ -4,13 +4,13 @@
 default rel
 
 global test_faction_tiers_and_caps, test_faction_kill_and_rivals, test_shrine_tribute
-global test_trade_tables, test_path_standing
+global test_trade_tables, test_path_standing, test_trade_specialty
 
 extern world_clear, world_header, banner_text, str_eq
 extern inv_clear, inv_add, inv_count
 extern faction_reset, faction_validate, faction_standing, faction_tier, faction_add
 extern faction_on_kill, faction_enemies, faction_tribute
-extern trade_open, trade_offer, trade_execute, trade_count, trade_title
+extern trade_open, trade_offer, trade_execute, trade_can, trade_locked, trade_count, trade_special, trade_title
 extern rpg_reset, rpg_state, rpg_recompute, rpg_spend, net_role
 
 %define STAND   world_header + WORLDHDR.standing
@@ -300,13 +300,15 @@ test_shrine_tribute:
     HAVE    GOLD_COIN, 0
     TEST_END
 
-; every faction's table: row counts, titles, the Stonekin offers and a sale, the Merchant's rows
-; as in 0.9
+; every faction's table: row counts (the ordinary rows, then the specialty rows) and where the specialty starts, titles,
+; the Stonekin offers and a sale, the Merchant's first ten rows as in 0.9 and its first specialty row
 test_trade_tables:
     TEST_BEGIN
     mov     edi, FAC_STONEKIN
     call    trade_open
-    cmp     dword [trade_count], 7
+    cmp     dword [trade_count], 12
+    jne     .fail
+    cmp     dword [trade_special], 7
     jne     .fail
     STR_PTR_IS trade_title, s_stone_trader
     mov     edi, 1
@@ -321,7 +323,7 @@ test_trade_tables:
     jne     .fail
     cmp     dword [rax + 12], 18
     jne     .fail
-    mov     edi, 7
+    mov     edi, 12
     call    trade_offer
     test    rax, rax
     jnz     .fail
@@ -338,23 +340,25 @@ test_trade_tables:
     ; the other traders
     mov     edi, FAC_BANDITS
     call    trade_open
-    cmp     dword [trade_count], 7
+    cmp     dword [trade_count], 10
     jne     .fail
     STR_PTR_IS trade_title, s_bandit_trader
     mov     edi, FAC_CULT
     call    trade_open
-    cmp     dword [trade_count], 5
+    cmp     dword [trade_count], 10
     jne     .fail
     STR_PTR_IS trade_title, s_cult_trader
     mov     edi, FAC_BEASTFOLK
     call    trade_open
-    cmp     dword [trade_count], 6
+    cmp     dword [trade_count], 9
     jne     .fail
     STR_PTR_IS trade_title, s_beast_trader
     ; the Merchant keeps the 0.9 table
     mov     edi, FAC_VILLAGERS
     call    trade_open
-    cmp     dword [trade_count], 10
+    cmp     dword [trade_count], 13
+    jne     .fail
+    cmp     dword [trade_special], 10
     jne     .fail
     STR_PTR_IS trade_title, s_merchant
     xor     r12d, r12d
@@ -382,10 +386,148 @@ test_trade_tables:
     inc     r12d
     cmp     r12d, 10
     jb      .rows
-    mov     edi, 10
+    mov     edi, 10                     ; the specialty rows follow the 0.9 table: 18 coins for an iron sword first
+    call    trade_offer
+    test    rax, rax
+    jz      .fail
+    cmp     dword [rax], GOLD_COIN
+    jne     .fail
+    cmp     dword [rax + 4], 18
+    jne     .fail
+    cmp     dword [rax + 8], IRON_SWORD
+    jne     .fail
+    cmp     dword [rax + 12], 1
+    jne     .fail
+    mov     edi, 13
     call    trade_offer
     test    rax, rax
     jnz     .fail
+    TEST_END
+
+; take_path(edi arch): a fresh world profile (faction_reset) and a fresh level 2 character that spends its first point on
+; the path of that archetype (0: none); the standings are then the profile's, which the test sets as it needs them
+; ebx = the archetype
+take_path:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    mov     ebx, edi
+    call    faction_reset
+    call    rpg_reset
+    mov     byte [rpg_state + RPGSAVE.level], 2
+    call    rpg_recompute
+    test    ebx, ebx
+    jz      .ret
+    lea     edi, [rbx - 1]              ; the path nodes come first: node = archetype - 1
+    call    rpg_spend
+.ret:
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; the specialty rows (from trade_special on) sell to the people of the trader's faction's path and to its allies only. At the
+; Stonekin trader a Warrior at Friendly finds the pistol rounds locked and buys nothing, an ordinary row still sells to him,
+; at standing 500 (Allied) he may buy them; a Marksman (the Stonekin's path) buys them at Friendly, a character with no path
+; does not; at the Cult trader (whose standing never passes 199) a Mage buys the Frost rune and a Warrior is locked out
+test_trade_specialty:
+    TEST_BEGIN
+    mov     byte [net_role], NET_ROLE_OFF
+    mov     edi, ARCH_WARRIOR
+    call    take_path
+    SET     FAC_STONEKIN, 200
+    mov     edi, FAC_STONEKIN
+    call    trade_open
+    call    inv_clear
+    mov     edi, GOLD_COIN
+    mov     esi, 100
+    call    inv_add
+    mov     edi, 7                      ; the first specialty row: 16 pistol rounds for 6 coins
+    call    trade_locked
+    cmp     eax, 1
+    jne     .fail
+    mov     edi, 6                      ; the last ordinary row is open to anyone
+    call    trade_locked
+    test    eax, eax
+    jnz     .fail
+    mov     edi, 7
+    call    trade_can
+    test    eax, eax
+    jnz     .fail                       ; with the coins in the pack, and still locked
+    mov     edi, 7
+    call    trade_execute
+    test    eax, eax
+    jnz     .fail
+    HAVE    GOLD_COIN, 100
+    HAVE    PISTOL_ROUND, 0
+    mov     edi, 0                      ; an ordinary row sells to him: 20 coins for an iron pickaxe
+    call    trade_execute
+    cmp     eax, 1
+    jne     .fail
+    HAVE    GOLD_COIN, 80
+    SET     FAC_STONEKIN, 500           ; Allied: the specialty is his too
+    mov     edi, 7
+    call    trade_locked
+    test    eax, eax
+    jnz     .fail
+    mov     edi, 7
+    call    trade_execute
+    cmp     eax, 1
+    jne     .fail
+    HAVE    GOLD_COIN, 74
+    HAVE    PISTOL_ROUND, 16
+    mov     edi, ARCH_MARKSMAN          ; the Stonekin's own path buys at Friendly
+    call    take_path
+    SET     FAC_STONEKIN, 200
+    call    inv_clear
+    mov     edi, GOLD_COIN
+    mov     esi, 100
+    call    inv_add
+    mov     edi, 7
+    call    trade_locked
+    test    eax, eax
+    jnz     .fail
+    mov     edi, 7
+    call    trade_execute
+    cmp     eax, 1
+    jne     .fail
+    HAVE    GOLD_COIN, 94
+    HAVE    PISTOL_ROUND, 16
+    xor     edi, edi                    ; no path at all
+    call    take_path
+    SET     FAC_STONEKIN, 200
+    mov     edi, 7
+    call    trade_locked
+    cmp     eax, 1
+    jne     .fail
+    mov     edi, FAC_CULT               ; the Cult trader: standing 199 is the most there is
+    call    trade_open
+    mov     edi, ARCH_WARRIOR
+    call    take_path
+    SET     FAC_CULT, 199
+    mov     edi, 5                      ; the first specialty row: 45 coins for a Frost rune
+    call    trade_locked
+    cmp     eax, 1
+    jne     .fail
+    mov     edi, ARCH_MAGE
+    call    take_path
+    call    inv_clear
+    mov     edi, GOLD_COIN
+    mov     esi, 50
+    call    inv_add
+    mov     edi, 5
+    call    trade_locked
+    test    eax, eax
+    jnz     .fail
+    mov     edi, 5
+    call    trade_execute
+    cmp     eax, 1
+    jne     .fail
+    HAVE    GOLD_COIN, 5
+    HAVE    RUNE_FIRST + RUNE_FROST, 1
+    call    faction_reset
+    call    rpg_reset
     TEST_END
 
 ; the first path chosen in a world sets the starting standings (the Rogue: Bandits Friendly, their

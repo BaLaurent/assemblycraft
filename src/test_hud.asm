@@ -5,14 +5,14 @@
 default rel
 
 global test_world_to_ui_centres_forward, test_dmgnum_rises_and_expires, test_web_view_mapping
-global test_sheet_sections
+global test_sheet_sections, test_trade_visible
 
 extern world_clear, player, body_init, player_eye, player_forward
 extern settings, game_aim, ui_w, ui_h, world_to_ui
 extern dmgnum_clear, dmgnum_spawn, dmgnum_text, dmgnum_step, dmgnum_count, dmgnum_list, dmgnum_style
 extern hud_counter, hud_ability_pos, str_eq
 extern web_node_xy, web_pick, rpg_web_node
-extern sheet_build, sheet_section, sheet_sec, rpg_stats
+extern sheet_build, sheet_section, sheet_sec, rpg_stats, trade_open, trade_visible
 
 ; layout of one dmgnum_list entry (struc DMGNUM in dmgnum.asm)
 %define DN_Y        4
@@ -858,6 +858,54 @@ test_sheet_sections:
 .ret:
     pop     r13
     pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; trade_visible: a table that fits the screen shows every offer; a longer one as many rows as fit between the ribbon, the
+; strip and the coins note ((ui_h - 56) / 21), at least 3: the Merchant's 13 offers show 8 at ui_h 240, all 13 at 400 and
+; 3 at 100; the Beastfolk's 9 show 8 at 240 and all 9 at 300
+; ebx = the ui_h to put back, [rsp] the result
+test_trade_visible:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    mov     ebx, [ui_h]
+    mov     edi, FAC_VILLAGERS
+    call    trade_open
+    mov     dword [ui_h], 240
+    call    trade_visible
+    cmp     eax, 8
+    jne     .fail
+    mov     dword [ui_h], 400
+    call    trade_visible
+    cmp     eax, 13
+    jne     .fail
+    mov     dword [ui_h], 100
+    call    trade_visible
+    cmp     eax, 3
+    jne     .fail
+    mov     edi, FAC_BEASTFOLK
+    call    trade_open
+    mov     dword [ui_h], 240
+    call    trade_visible
+    cmp     eax, 8
+    jne     .fail
+    mov     dword [ui_h], 300
+    call    trade_visible
+    cmp     eax, 9
+    jne     .fail
+    mov     dword [rsp], 0
+    jmp     .out
+.fail:
+    mov     dword [rsp], 1
+.out:
+    mov     [ui_h], ebx
+    mov     edi, FAC_VILLAGERS
+    call    trade_open
+    mov     eax, [rsp]
+    add     rsp, 8
     pop     rbx
     pop     rbp
     ret

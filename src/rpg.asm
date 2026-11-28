@@ -34,7 +34,7 @@ global rpg_on_mob_killed, rpg_on_block_mined, rpg_on_death, rpg_load, rpg_save, 
 global rpg_tick, rpg_add_shards
 
 extern surv, surv_max_health, combat_mana, combat_stamina, combat_refill, combat_heal
-extern inv, inv_add, inv_count, inv_remove_one, drops_spawn, player
+extern inv, inv_add, inv_pay, drops_spawn, player
 extern audio_play, hud_banner, fx_burst, quests_on_kill
 extern str_append, str_copy, i32_to_str, game_mode
 extern gear_add_stats, faction_path_chosen, intro_skip_done, intro_on_path_chosen, bounty_roll
@@ -55,7 +55,7 @@ s_level:     db "Level ", 0
 s_empty:     db 0
 s_nothing_reset: db "Nothing to reset", 0
 s_respec:    db "Skills and attributes reset", 0
-s_migrated:  db "Classes became one grimoire: skill points refunded", 0
+s_migrated:  db "Paths replaced classes: skill points refunded", 0
 s_migrated_mk: db "New Marksman path: skill points refunded", 0
 s_rune_learned: db "Rune learned: ", 0
 
@@ -1861,15 +1861,13 @@ rpg_respec_free:
     pop     rbp
     ret
 
-; rpg_respec() -> eax 1 when the character paid rpg_respec_cost() coins out of the inventory and
+; rpg_respec() -> eax 1 when the character paid rpg_respec_cost() coins out of the inventory (inv_pay) and
 ; every web rank, attribute point and bar slot was handed back (the starting kits stay given;
 ; stats recomputed, coin sound, banner); 0, with nothing changed, without enough coins; 0 before any coin
 ; is taken, with the banner "Nothing to reset", when no web rank and no attribute point is spent
 rpg_respec:
     push    rbp
     mov     rbp, rsp
-    push    rbx
-    push    r12
     cmp     qword [rpg_ext + RPGEXT.attr], 0
     jne     .spent
     call    web_ranks_total
@@ -1878,31 +1876,21 @@ rpg_respec:
     lea     rdi, [s_nothing_reset]
     mov     esi, RGBA(255, 215, 60, 255)
     call    hud_banner
-    jmp     .poor
+    xor     eax, eax
+    jmp     .ret
 .spent:
     call    rpg_respec_cost
-    mov     ebx, eax
+    mov     esi, eax
     mov     edi, GOLD_COIN
-    call    inv_count
-    cmp     eax, ebx
-    jb      .poor
-    mov     r12d, ebx
-.take:
-    mov     edi, GOLD_COIN
-    call    inv_remove_one
-    dec     r12d
-    jnz     .take
+    call    inv_pay
+    test    eax, eax
+    jz      .ret
     mov     edi, SND_COIN
     movss   xmm0, [f_vol_coin]
     call    audio_play
     call    rpg_respec_free
     mov     eax, 1
-    jmp     .ret
-.poor:
-    xor     eax, eax
 .ret:
-    pop     r12
-    pop     rbx
     pop     rbp
     ret
 

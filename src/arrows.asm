@@ -147,9 +147,26 @@ arrows_clear:
     rep     stosb
     ret
 
+; arrow_cause(edi owner) -> eax the death cause of a player that shot kills: CAUSE_FOLK + the faction for a folk's,
+; the Fallen King's for his volley, CAUSE_PLAYER for another player's (a player's own arrows take the PvP
+; path, combat_hit_player, and never get here), a skeleton's for any other monster's. Leaf: only eax and ecx change.
+arrow_cause:
+    lea     eax, [rdi + CAUSE_FOLK - OWNER_FOLK]
+    cmp     edi, OWNER_FOLK
+    jae     .ret
+    mov     eax, CAUSE_SKELETON
+    mov     ecx, CAUSE_BOSS
+    cmp     edi, OWNER_BOSS
+    cmove   eax, ecx
+    mov     ecx, CAUSE_PLAYER
+    test    edi, edi
+    cmovz   eax, ecx
+.ret:
+    ret
+
 ; arrows_spawn(xmm0 x, xmm1 y, xmm2 z, xmm3 vx, xmm4 vy, xmm5 vz, edi owner, esi damage,
 ;              edx pickup, ecx kind, r8d flags) -> eax slot index, or -1 when every slot is in use
-; owner: OWNER_PLAYER, OWNER_MONSTER or OWNER_FOLK + the faction of the folk that shot. kind:
+; owner: OWNER_PLAYER, OWNER_MONSTER (a skeleton), OWNER_BOSS (the Fallen King) or OWNER_FOLK + the faction of the folk that shot. kind:
 ; PROJ_ARROW .. PROJ_GRENADE. flags: AF_* (a player's weapon projectile carries its element in bits
 ; AF_ELEM_SHIFT.. and AF_ATTACK, AF_CRIT, AF_BLEED; AF_NOWIN: a bow arrow that ignores the mob hurt
 ; window; AF_FLASH: a grenade that flashes instead of burning). damage is the base the damage pipeline
@@ -610,14 +627,12 @@ arrows_step:
     movss   [rsp + S_SRC + 4], xmm4
     cmp     dword [rsp + S_WHO], 0
     jne     .peer_hit
+    mov     edi, [rbx + ARROWENT.owner]
+    call    arrow_cause                 ; a folk's shot names its faction in the death cause, the King's volley him ...
+    mov     esi, eax                    ; ... and any other monster's is a skeleton's
     movaps  xmm0, xmm3
     movaps  xmm1, xmm4
     mov     edi, [rbx + ARROWENT.damage]
-    mov     esi, [rbx + ARROWENT.owner]
-    add     esi, CAUSE_FOLK - OWNER_FOLK ; a folk's shot names its faction in the death cause...
-    cmp     dword [rbx + ARROWENT.owner], OWNER_FOLK
-    mov     eax, CAUSE_SKELETON
-    cmovb   esi, eax                    ; ...a monster's is a skeleton's
     call    player_take_hit
     cmp     eax, HIT_TAKEN
     jne     .impact                     ; parried, blocked, dodged or invulnerable: spent anyway
@@ -689,13 +704,11 @@ arrows_step:
     cmp     eax, r9d
     cmovae  r9d, eax                    ; max(1, damage / 3)
 .peer_send:
+    mov     edi, [rbx + ARROWENT.owner]
+    call    arrow_cause                 ; the death cause as for the local player
+    mov     edx, eax
     mov     edi, [rsp + S_WHO]          ; slot
     mov     esi, [rbx + ARROWENT.damage]
-    mov     edx, [rbx + ARROWENT.owner]
-    add     edx, CAUSE_FOLK - OWNER_FOLK ; the death cause as for the local player: a folk's faction, else a skeleton
-    cmp     dword [rbx + ARROWENT.owner], OWNER_FOLK
-    mov     eax, CAUSE_SKELETON
-    cmovb   edx, eax
     mov     ecx, 255                    ; no mob to stun when he parries
     movss   xmm0, [rsp + S_SRC]
     movss   xmm1, [rsp + S_SRC + 4]

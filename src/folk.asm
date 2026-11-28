@@ -17,7 +17,7 @@ global folk_find_target, folk_target_at
 extern mobs, mob_spawn, mob_scale, make_elite, mob_level_for, yaw_from
 extern mob_blow, mob_melee_hit, mob_arrow_flags, knock_player, mob_reel, mob_stunned_text
 extern mob_strike, folk_strike_mob, mob_coins, spawn_near_player
-extern gear_affixes, gear_roll, gear_tier_for_level, gear_drop_from_mob, item_attack
+extern gear_affixes, gear_roll, gear_tier_for_level, gear_drop_from_mob, item_attack, rpg_add_shards
 extern drops_spawn, arrows_spawn, audio_play_at, fx_burst, status_apply
 extern player, raycast, rng_next, sky_is_night, intro_on_leader_talk
 extern game_mode, game_time, settings, surv, combat_hit_flags, combat_stealth_t
@@ -779,9 +779,10 @@ folk_drop_weapon:
 ; folk_drops(rdi mob): the loot of a dead folk (mob_drops calls it instead of the type tables):
 ; a guard or patrol 1 + level / 10 coins and, one time in four, its weapon; a champion the player
 ; slew (tagged) its weapon, the gear of the Fallen King's kind (gear_drop_from_mob: his class's
-; legendary, 3 boss rolls and a jewel one time in four) and 20 + level coins, one that died some
-; other way (it comes back) a guard's; a leader 5 + level / 5 coins; a trader or traveller 3; a
-; worker or captive nothing; an event merchant (ROLE_CARAVAN) 3 like a trader.
+; legendary, 3 boss rolls and a jewel one time in four), two relic shards (rpg_add_shards) and
+; 20 + level coins, one that died some other way (it comes back) a guard's; a leader 5 + level / 5
+; coins; a trader or traveller 3; a worker or captive nothing; an event merchant (ROLE_CARAVAN) 3 like
+; a trader.
 folk_drops:
     push    rbp
     mov     rbp, rsp
@@ -829,6 +830,8 @@ folk_drops:
     call    folk_drop_weapon
     mov     rdi, rbx
     call    gear_drop_from_mob
+    mov     edi, 2                      ; and two relic shards
+    call    rpg_add_shards
     mov     edx, [rbx + MOB.level]
     add     edx, 20
     jmp     .coins
@@ -1953,7 +1956,8 @@ folk_fight:
 ; folk_interact(edi slot) -> eax the ST_* screen a right-click on that folk opens, or 0 (and a banner
 ; saying why): a leader at standing 0 or better opens the elder's dialog (Villagers) or the leader
 ; screen (the others, screen_faction = its faction), else "<Faction> leader won't speak with you"; a
-; trader at Friendly or better the trade screen (trade_open, screen_faction), a traveller at 0 or better,
+; trader at Friendly or better (the Ashen Cult's, who never get that far, at Neutral) the trade screen
+; (trade_open, screen_faction), a traveller at 0 or better,
 ; else "<Faction> won't trade with you yet"; a captive, unless an awake fighter of its captor stands
 ; within 12 blocks ("Its guards are watching"), is freed: +25 with its faction, its camp's record
 ; marked (structures_mark_freed), "Freed a <Member> captive (+25)", the folk leaves in a burst of
@@ -2020,7 +2024,11 @@ folk_interact:
 .trader:
     mov     edi, r12d
     call    faction_tier
-    cmp     eax, TIER_FRIENDLY
+    mov     ecx, TIER_FRIENDLY
+    mov     edx, TIER_NEUTRAL
+    cmp     r12d, FAC_CULT              ; the Ashen Cult never becomes Friendly (CULT_MAX): its trader deals from Neutral
+    cmove   ecx, edx
+    cmp     eax, ecx
     jae     .shop
     jmp     .shop_no
 .traveller:

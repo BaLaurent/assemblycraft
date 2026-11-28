@@ -4,11 +4,11 @@
 default rel
 
 global test_gear_decode_deterministic, test_gear_stats_and_powers
-global test_gear_drops_and_chests, test_gear_jewelry_and_no_wear
+global test_gear_drops_and_chests, test_gear_jewelry_and_no_wear, test_reforge
 
 extern rpg_spend, rpg_ext, rpg_recompute, rpg_archetype, rpg_reset
 extern affix_tab, gear_affixes, gear_rarity, gear_rarity_color, gear_name
-extern gear_add_stats, gear_powers, gear_has_power, gear_make, gear_roll
+extern gear_add_stats, gear_powers, gear_has_power, gear_make, gear_roll, gear_reforge_cost, gear_reforge
 extern gear_tier_for_level, gear_pick_base, gear_drop_from_mob, gear_fill_chest
 extern item_tooltip, gear_equipped_for
 extern item_gear, item_durability
@@ -1827,6 +1827,83 @@ test_gear_jewelry_and_no_wear:
     mov     eax, [jew_mode]
     mov     [game_mode], eax
     mov     eax, ebx
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; gear_reforge_cost is 4 x (tier + 1) x (rarity + 1) for magic or better gear (a rare tier 5 sword 72, a magic tier 3 one
+; 32, an epic tier 8 ring 144) and 0 for common gear and for what is no gear; gear_reforge keeps the rarity and tier
+; bits and rolls a seed in 1..1023 that is never the old one (so the affixes change), and not always the same one
+; ebx = rolls left, r12d = the first seed rolled, r13d = 1 once a roll differed from it
+test_reforge:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    sub     rsp, 8
+    mov     edi, 1234
+    call    rng_seed
+    mov     edi, IRON_SWORD
+    mov     esi, D_SWORD
+    call    gear_reforge_cost
+    cmp     eax, 72
+    jne     .fail
+    mov     edi, IRON_SWORD
+    mov     esi, D_MAGIC_SWORD
+    call    gear_reforge_cost
+    cmp     eax, 32
+    jne     .fail
+    mov     edi, RING
+    mov     esi, D_EPIC_RING
+    call    gear_reforge_cost
+    cmp     eax, 144
+    jne     .fail
+    mov     edi, IRON_SWORD                 ; common: no affixes to roll again
+    mov     esi, DMG(5, RAR_COMMON, 77)
+    call    gear_reforge_cost
+    test    eax, eax
+    jnz     .fail
+    mov     edi, STONE                      ; not gear at all
+    mov     esi, D_SWORD
+    call    gear_reforge_cost
+    test    eax, eax
+    jnz     .fail
+    mov     ebx, 200
+    xor     r12d, r12d
+    xor     r13d, r13d
+.roll:
+    mov     edi, D_SWORD
+    call    gear_reforge
+    mov     ecx, eax
+    and     ecx, 0xFFFF & ~GEAR_SEED_MASK
+    cmp     ecx, D_SWORD & ~GEAR_SEED_MASK
+    jne     .fail                           ; the rarity and the tier stay
+    and     eax, GEAR_SEED_MASK
+    jz      .fail                           ; a seed is 1..1023
+    cmp     eax, 77
+    je      .fail                           ; never the old one
+    test    r12d, r12d
+    jnz     .compare
+    mov     r12d, eax
+    jmp     .next
+.compare:
+    cmp     eax, r12d
+    je      .next
+    mov     r13d, 1
+.next:
+    dec     ebx
+    jnz     .roll
+    test    r13d, r13d
+    jz      .fail                           ; 200 rolls gave one seed over and over
+    xor     eax, eax
+    jmp     .out
+.fail:
+    mov     eax, 1
+.out:
+    add     rsp, 8
+    pop     r13
     pop     r12
     pop     rbx
     pop     rbp
