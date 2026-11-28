@@ -4,13 +4,14 @@
 default rel
 
 global test_faction_tiers_and_caps, test_faction_kill_and_rivals, test_shrine_tribute
-global test_trade_tables
+global test_trade_tables, test_path_standing
 
 extern world_clear, world_header, banner_text, str_eq
 extern inv_clear, inv_add, inv_count
 extern faction_reset, faction_validate, faction_standing, faction_tier, faction_add
 extern faction_on_kill, faction_enemies, faction_tribute
 extern trade_open, trade_offer, trade_execute, trade_count, trade_title
+extern rpg_reset, rpg_state, rpg_recompute, rpg_spend, net_role
 
 %define STAND   world_header + WORLDHDR.standing
 
@@ -35,6 +36,7 @@ s_bandit_trader: db "Bandit Trader", 0
 s_cult_trader: db "Cult Trader", 0
 s_beast_trader: db "Beastkin Trader", 0
 s_stone_trader: db "Stonekin Trader", 0
+s_bandits_welcome: db "The Bandits welcome you", 0
 
 section .text
 
@@ -384,4 +386,50 @@ test_trade_tables:
     call    trade_offer
     test    rax, rax
     jnz     .fail
+    TEST_END
+
+; the first path chosen in a world sets the starting standings (the Rogue: Bandits Friendly, their
+; rival the Stonekin Hostile, the rest Neutral) with "The Bandits welcome you"; a second path changes
+; nothing; standings that moved before the first choice stay, and the profile still counts as applied
+test_path_standing:
+    TEST_BEGIN
+    mov     byte [net_role], NET_ROLE_OFF
+    call    faction_reset
+    mov     byte [banner_text], 0
+    call    rpg_reset
+    mov     byte [rpg_state + RPGSAVE.level], 2
+    call    rpg_recompute
+    mov     edi, ARCH_ROGUE - 1         ; the path nodes come first: node = archetype - 1
+    call    rpg_spend
+    cmp     eax, 1
+    jne     .fail
+    STANDING FAC_VILLAGERS, 0
+    STANDING FAC_BANDITS, 200
+    STANDING FAC_CULT, 0
+    STANDING FAC_BEASTFOLK, 0
+    STANDING FAC_STONEKIN, -100
+    STR_IS  banner_text, s_bandits_welcome
+    test    byte [world_header + WORLDHDR.world_flags], WF_PATH_PROFILE
+    jz      .fail
+    mov     edi, ARCH_MAGE - 1          ; a second path: the standings stay
+    call    rpg_spend
+    cmp     eax, 1
+    jne     .fail
+    STANDING FAC_BANDITS, 200
+    STANDING FAC_CULT, 0
+    ; standings that moved before the first choice are kept, the flag is still set
+    call    faction_reset
+    SET     FAC_BEASTFOLK, 5
+    call    rpg_reset
+    mov     edi, ARCH_ARCHER - 1
+    call    rpg_spend
+    cmp     eax, 1
+    jne     .fail
+    STANDING FAC_BEASTFOLK, 5
+    STANDING FAC_VILLAGERS, 200
+    STANDING FAC_CULT, -100
+    test    byte [world_header + WORLDHDR.world_flags], WF_PATH_PROFILE
+    jz      .fail
+    call    faction_reset
+    call    rpg_reset
     TEST_END

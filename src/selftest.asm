@@ -73,6 +73,7 @@ extern test_sleep_rules, test_bed_respawn, test_boats
 extern test_new_blocks_tables, test_shapes_new
 extern test_game_rebase_trigger, test_saves_old_world_incompatible
 extern test_faction_tiers_and_caps, test_faction_kill_and_rivals, test_shrine_tribute, test_trade_tables
+extern test_path_standing
 extern test_folk_spawn_and_weapons, test_folk_targets_and_standing, test_folk_rivals_fight
 extern test_folk_kill_reputation_and_drops, test_folk_projectiles, test_folk_interact_gates
 extern test_folk_travellers, test_camp_built_with_slots, test_camp_npcs_recreated
@@ -327,6 +328,7 @@ tests:
     TEST faction_kill_and_rivals
     TEST shrine_tribute
     TEST trade_tables
+    TEST path_standing
     TEST folk_spawn_and_weapons
     TEST folk_targets_and_standing
     TEST folk_rivals_fight
@@ -672,6 +674,7 @@ section .rodata
     TESTNAME faction_kill_and_rivals
     TESTNAME shrine_tribute
     TESTNAME trade_tables
+    TESTNAME path_standing
     TESTNAME folk_spawn_and_weapons
     TESTNAME folk_targets_and_standing
     TESTNAME folk_rivals_fight

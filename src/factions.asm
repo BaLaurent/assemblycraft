@@ -13,6 +13,7 @@ global faction_on_kill, faction_enemies, faction_hostile, faction_tribute, facti
 global faction_champion_defeated, faction_defeat_champion
 global faction_names, faction_members, faction_short, tier_names, champion_names
 global faction_wanted, faction_rivals, screen_faction, faction_set_from_net
+global path_faction, faction_path_chosen
 
 extern world_header, hud_banner, str_append, inv_count, inv_remove_one, audio_play
 extern net_role, net_faction_add_out, net_standing_out
@@ -45,6 +46,16 @@ tier_colors:                            ; per TIER_*
     dd RGBA(255, 215, 60, 255)
 start_standing:                         ; per FAC_*, int16
     dw 200, -100, -100, 0, 0, 0, 0, 0
+path_faction:                           ; per ARCH_*: the faction that welcomes that path
+    db FAC_VILLAGERS, FAC_VILLAGERS, FAC_CULT, FAC_BEASTFOLK, FAC_BANDITS, FAC_STONEKIN
+path_standing:                          ; per ARCH_* - 1, int16 per FAC_*: the standings a world starts
+    dw 200, -100, -100,    0,    0      ; with once its first path is chosen: the path's faction
+    dw   0,    0,  199, -100,    0      ; Friendly, its rivals Hostile, the others Neutral, the
+    dw   0,    0, -100,  200,    0      ; Villagers never below Neutral
+    dw   0,  200,    0,    0, -100
+    dw   0, -100,    0,    0,  200
+s_the:     db "The ", 0
+s_welcome: db " welcome you", 0
 faction_wanted:                         ; per FAC_*: the item its shrine takes as tribute
     db APPLE, GOLD_INGOT, ROTTEN_FLESH, PORKCHOP, IRON_INGOT
 faction_rivals:                         ; per FAC_*: bit r set = faction r is a rival (symmetric)
@@ -91,7 +102,7 @@ tier_buf:       resb 48                 ; "<Faction>: now <Tier>"
 section .text
 
 ; faction_reset(): the starting standings (Villagers 200, Bandits -100, Cult -100, Beastfolk 0,
-; Stonekin 0) and no champion defeated
+; Stonekin 0), no champion defeated, no path profile applied yet
 faction_reset:
     lea     rsi, [start_standing]
     lea     rdi, [STANDING_ADDR]
@@ -100,6 +111,63 @@ faction_reset:
     mov     rax, [rsi + 8]
     mov     [rdi + 8], rax
     mov     byte [world_header + WORLDHDR.champions], 0
+    and     byte [world_header + WORLDHDR.world_flags], ~WF_PATH_PROFILE
+    ret
+
+; faction_path_chosen(edi arch): the character took the path of archetype arch (1..5). The first
+; path chosen in a world (WF_PATH_PROFILE) sets the starting profile: when the standings are still
+; the starting ones they become path_standing's row for arch (written directly: no tier banners; a
+; host tells the guests), and "The <faction> welcome you" shows. Later paths, a guest and an arch
+; outside 1..5 change nothing.
+faction_path_chosen:
+    lea     eax, [rdi - 1]
+    cmp     eax, NUM_ARCHETYPES - 1
+    ja      .ret
+    cmp     byte [net_role], NET_ROLE_GUEST
+    je      .ret
+    test    byte [world_header + WORLDHDR.world_flags], WF_PATH_PROFILE
+    jnz     .ret
+    push    rbx
+    mov     ebx, edi
+    or      byte [world_header + WORLDHDR.world_flags], WF_PATH_PROFILE
+    lea     rsi, [start_standing]
+    lea     rdi, [STANDING_ADDR]
+    mov     rax, [rsi]
+    cmp     rax, [rdi]
+    jne     .banner                     ; the standings moved before: they stay
+    mov     ax, [rsi + 8]
+    cmp     ax, [rdi + 8]
+    jne     .banner
+    lea     eax, [rbx - 1]
+    imul    eax, eax, NUM_FACTIONS * 2
+    lea     rsi, [path_standing]
+    add     rsi, rax
+    mov     rax, [rsi]
+    mov     [rdi], rax
+    mov     ax, [rsi + 8]
+    mov     [rdi + 8], ax
+    cmp     byte [net_role], NET_ROLE_HOST
+    jne     .banner
+    call    net_standing_out
+.banner:
+    lea     rdi, [tier_buf]
+    lea     rsi, [s_the]
+    call    str_append
+    lea     rcx, [path_faction]
+    movzx   ecx, byte [rcx + rbx]
+    lea     rdx, [faction_names]
+    mov     rsi, [rdx + rcx * 8]
+    mov     rdi, rax
+    call    str_append
+    mov     rdi, rax
+    lea     rsi, [s_welcome]
+    call    str_append
+    mov     byte [rax], 0
+    lea     rdi, [tier_buf]
+    mov     esi, RGBA(255, 215, 60, 255)
+    call    hud_banner
+    pop     rbx
+.ret:
     ret
 
 ; faction_validate(): after a load - every standing back into -1000..1000 (the Ashen Cult at most

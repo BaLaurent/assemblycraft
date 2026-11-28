@@ -37,7 +37,7 @@ extern surv, surv_max_health, combat_mana, combat_stamina, combat_refill, combat
 extern inv, inv_add, inv_count, inv_remove_one, drops_spawn, player
 extern audio_play, hud_banner, fx_burst, quests_on_kill
 extern str_append, str_copy, i32_to_str, key_name, settings, game_mode
-extern gear_add_stats
+extern gear_add_stats, faction_path_chosen
 
 ; strings of the tables below live in their own read-only section so the records stay contiguous
 section .rodata.str progbits alloc noexec nowrite align=1
@@ -1769,6 +1769,8 @@ rpg_spend:
 .not_rune:
     cmp     eax, NODE_PATH
     jne     .taught
+    movzx   edi, byte [r12 + WEBNODE.stat]
+    call    faction_path_chosen         ; the first path in a world sets the starting standings
     movzx   ecx, byte [r12 + WEBNODE.stat]
     dec     ecx                         ; archetype - 1
     mov     r13d, -1                    ; the Mage's path teaches no ability
