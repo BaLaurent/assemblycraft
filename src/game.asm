@@ -2226,8 +2226,7 @@ game_frame:
     ; broken: harvest, remove, wear the tool
     cmp     dword [game_mode], MODE_SURVIVAL
     jne     .no_count
-    add     dword [rpg_state + RPGSAVE.stat_blocks], 1  ; saturating run counter
-    sbb     dword [rpg_state + RPGSAVE.stat_blocks], 0
+    SAT_INC_D [rpg_state + RPGSAVE.stat_blocks]  ; the run counter of blocks mined
 .no_count:
     call    held_id
     mov     edi, r12d

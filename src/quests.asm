@@ -20,7 +20,7 @@ global boss_challenge_cost, boss_challenge_can, boss_challenge
 global trade_offer, trade_can, trade_execute, trade_open
 global trade_cur, trade_count, trade_title
 
-extern rpg_state, rpg_add_xp, rpg_give_item, hash32
+extern rpg_state, rpg_add_xp, rpg_give_item, rpg_add_shards, hash32
 extern inv_count, inv_remove_one, inv_add_dmg, drops_spawn, player, audio_play, hud_banner
 extern item_gear, gear_roll, gear_tier_for_level
 extern net_role, net_out, net_quest_sync_out, net_give_out, world_header
@@ -367,8 +367,7 @@ quests_advance:
     inc     byte [rpg_state + RPGSAVE.quest]
     jmp     .moved
 .bounty:
-    add     word [rpg_state + RPGSAVE.bounty_n], 1  ; saturating
-    sbb     word [rpg_state + RPGSAVE.bounty_n], 0
+    SAT_INC_W [rpg_state + RPGSAVE.bounty_n]
 .moved:
     mov     byte [rpg_state + RPGSAVE.quest_state], 0
     mov     word [rpg_state + RPGSAVE.quest_progress], 0
@@ -433,8 +432,8 @@ quests_reward:
     lea     rdi, [s_done]
     cmp     r12d, NUM_QUESTS
     jb      .banner
-    add     word [rpg_state + RPGSAVE.shards], 1    ; saturating
-    sbb     word [rpg_state + RPGSAVE.shards], 0
+    mov     edi, 1                      ; a shard for a bounty
+    call    rpg_add_shards
     lea     rdi, [s_bounty_done]
 .banner:
     mov     esi, RGBA(255, 215, 60, 255)

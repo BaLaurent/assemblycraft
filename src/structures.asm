@@ -30,7 +30,7 @@ extern faction_champion_defeated
 extern gear_fill_chest, gear_tier_for_level
 extern rng_next, floor_i, block_flags
 extern game_mode, game_time, settings, player
-extern rpg_state, rpg_level, rpg_add_xp, quests_on_dungeon_cleared
+extern rpg_state, rpg_level, rpg_add_xp, rpg_add_shards, quests_on_dungeon_cleared
 extern hud_banner, audio_play
 extern mob_spawn_level, nm_centre, net_role, net_event_out, net_quest_sync_out, ending_arm
 
@@ -4007,12 +4007,9 @@ structures_boss_reward:
     lea     rdi, [s_victory]
     mov     esi, RGBA(255, 215, 60, 255)
     call    hud_banner
-    movzx   eax, byte [world_header + WORLDHDR.boss_tier]
-    add     eax, 3
-    add     [rpg_state + RPGSAVE.shards], ax    ; saturating
-    jnc     .shards_ok
-    mov     word [rpg_state + RPGSAVE.shards], 0xFFFF
-.shards_ok:
+    movzx   edi, byte [world_header + WORLDHDR.boss_tier]
+    add     edi, 3
+    call    rpg_add_shards
     test    byte [world_header + WORLDHDR.world_flags], WF_ENDING_SEEN
     jnz     .tier
     call    ending_arm

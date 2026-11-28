@@ -31,7 +31,7 @@ global rpg_prepared, rpg_prepare_set
 global rpg_archetype_ranks, rpg_archetype, rpg_archetype_name, rpg_title
 global rpg_stat_info, rpg_format_stat
 global rpg_on_mob_killed, rpg_on_block_mined, rpg_on_death, rpg_load, rpg_save, rpg_give_item
-global rpg_tick
+global rpg_tick, rpg_add_shards
 
 extern surv, surv_max_health, combat_mana, combat_stamina, combat_refill, combat_heal
 extern inv, inv_add, inv_count, inv_remove_one, drops_spawn, player
@@ -1995,8 +1995,7 @@ rpg_on_mob_killed:
     mov     ebx, edi
     mov     r12d, esi
     mov     r13d, edx
-    add     dword [rpg_state + RPGSAVE.stat_kills], 1   ; saturating run counter
-    sbb     dword [rpg_state + RPGSAVE.stat_kills], 0
+    SAT_INC_D [rpg_state + RPGSAVE.stat_kills]  ; the run counter of kills
     xor     eax, eax
     cmp     ebx, NUM_MOB_TYPES
     ja      .xp
@@ -2051,8 +2050,7 @@ rpg_on_block_mined:
 ; rpg_on_death(): the bar is lost; level, ranks and attribute points stay; one more death counted
 rpg_on_death:
     mov     dword [rpg_state + RPGSAVE.xp], 0
-    add     word [rpg_state + RPGSAVE.stat_deaths], 1
-    sbb     word [rpg_state + RPGSAVE.stat_deaths], 0
+    SAT_INC_W [rpg_state + RPGSAVE.stat_deaths]
     ret
 
 ; rpg_tick(): once per simulation step: in survival every 60 steps add a second to the play time
@@ -2063,9 +2061,18 @@ rpg_tick:
     cmp     dword [play_steps], 60
     jb      .ret
     mov     dword [play_steps], 0
-    add     dword [rpg_state + RPGSAVE.stat_play], 1
-    sbb     dword [rpg_state + RPGSAVE.stat_play], 0
+    SAT_INC_D [rpg_state + RPGSAVE.stat_play]
 .ret:
+    ret
+
+; rpg_add_shards(edi n): n relic shards more, at most 65535 in all. Leaf.
+rpg_add_shards:
+    movzx   eax, word [rpg_state + RPGSAVE.shards]
+    add     eax, edi
+    mov     ecx, 0xFFFF
+    cmp     eax, ecx
+    cmova   eax, ecx
+    mov     [rpg_state + RPGSAVE.shards], ax
     ret
 
 ; ---- save file -------------------------------------------------------------------------

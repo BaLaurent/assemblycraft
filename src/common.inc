@@ -10,6 +10,21 @@ extern syscall_stub
 
 section .note.GNU-stack noalloc noexec nowrite progbits
 
+; one more in a saturating counter (the run counters, bounties, shards): it stops at its maximum. Plain
+; cmp / inc forms: tools/x86rc translates no sbb and no 16-bit add to memory.
+%macro SAT_INC_D 1                      ; the dword at %1 (a memory operand without its size)
+    cmp     dword %1, -1
+    je      %%full
+    inc     dword %1
+%%full:
+%endmacro
+%macro SAT_INC_W 1                      ; the word at %1
+    cmp     word %1, -1
+    je      %%full
+    inc     word %1
+%%full:
+%endmacro
+
 ; ---- world: infinite, streamed; 16x16 columns of 16 chunks, local = absolute - world_origin ----
 %define WORLD_H        256
 %define CHUNK          16
