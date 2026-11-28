@@ -697,11 +697,10 @@ test_music_schedules:
 .step:
     mov     rax, [r8 + VOICE.step]
     mov     rcx, [r9]
-    sub     rax, rcx
-    mov     rdx, rax                    ; |step - expected| < expected >> 13
-    sar     rdx, 63
-    xor     rax, rdx
-    sub     rax, rdx
+    sub     rax, rcx                    ; |step - expected| < expected >> 13
+    jns     .positive
+    neg     rax
+.positive:
     shr     rcx, 13
     cmp     rax, rcx
     jae     .out
