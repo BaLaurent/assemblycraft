@@ -61,7 +61,7 @@ c_wet_eps:  dd 0.002
 c_hum_hi:   dd 14.0                     ; above this speed the flat-out chunk sounds
 c_hum_near: dd 0.3333                   ; another plane's engine is heard from a third of its distance: 48 blocks, not 16
 c_vmax:     dd 24.0                     ; PL_VMAX: top speed; the streaming governor lowers it while the terrain ahead is not loaded
-c_takeoff:  dd 12.0                     ; PL_TAKEOFF: speed from which pitching up leaves the ground
+c_takeoff:  dd 9.0                      ; PL_TAKEOFF: speed from which pitching up leaves the ground (12.0 took a 12 block roll, 9.0 takes 7); the stall speed, so a plane that lifts off is not stalled
 c_stall:    dd 9.0                      ; PL_STALL: below it in the air there is no lift
 c_acc:      dd 6.0                      ; PL_ACC: b/s^2 towards a higher target speed
 c_brake:    dd 5.0                      ; PL_DRAG: b/s^2 towards a lower one

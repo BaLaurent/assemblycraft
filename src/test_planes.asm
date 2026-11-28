@@ -4,6 +4,7 @@
 default rel
 
 global test_planes_place, test_planes_takeoff, test_planes_stall, test_planes_landing
+global test_planes_short_takeoff
 global test_planes_crashes, test_planes_governor, test_planes_save_load, test_planes_leave
 global test_planes_camera, test_planes_seats, test_planes_roles, test_planes_water
 
@@ -404,6 +405,69 @@ test_planes_takeoff:
     cmp     dword [planes + PLANEENT.air], 1
     jne     .fail
     FRANGE  [planes + BODY.y], k_10_5, k_far
+    cmp     dword [plane_riding], 1
+    jne     .fail
+    xor     eax, eax
+    jmp     .out
+.fail:
+    mov     eax, 1
+.out:
+    mov     ebx, eax
+    call    finish
+    mov     eax, ebx
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; ---- short takeoff -----------------------------------------------------------------------------------
+; Flown flat out from rest the plane is at 9.5 b/s within 150 steps and still on the ground. Pitching up
+; then lifts it off within 30 steps, while it is still slower than the old takeoff speed of 12 b/s.
+; rbx = steps taken
+test_planes_short_takeoff:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    call    begin
+    mov     edi, 47
+    call    floor
+    PLANE0  24.5, 10.0, 4.5, 180.0
+    xor     edi, edi
+    call    planes_board
+    SETF    [player + BODY.yaw], 180.0
+    mov     dword [inp + INPUT.fwd], 1
+    xor     ebx, ebx
+.roll:
+    mov     edi, 1
+    call    steps
+    movss   xmm0, [planes + PLANEENT.speed]
+    ucomiss xmm0, [k_9_5]
+    jae     .rolled
+    inc     ebx
+    cmp     ebx, 150
+    jb      .roll
+    jmp     .fail                       ; it never reached 9.5
+.rolled:
+    cmp     dword [planes + PLANEENT.air], 0
+    jne     .fail                       ; nothing pitched up: it rolls
+    ucomiss xmm0, [k_12_0]
+    jae     .fail                       ; (below the old takeoff speed)
+    SETF    [player + BODY.pitch], -10.0        ; the view looks 10 degrees up
+    xor     ebx, ebx
+.pitch:
+    mov     edi, 1
+    call    steps
+    cmp     dword [planes + PLANEENT.air], 1
+    je      .lifted
+    inc     ebx
+    cmp     ebx, 30
+    jb      .pitch
+    jmp     .fail                       ; it stayed on the ground
+.lifted:
+    movss   xmm0, [planes + PLANEENT.speed]
+    ucomiss xmm0, [k_12_0]
+    jae     .fail                       ; it left the ground at 12 b/s or more: the old takeoff
     cmp     dword [plane_riding], 1
     jne     .fail
     xor     eax, eax
