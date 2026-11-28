@@ -1,6 +1,6 @@
-; musicdata.inc - the tracks of music.asm, written by a composer script from the briefs of the
-; cohesion plan (keys, tempi, forms there). NOTE tick (sixteenths), instrument (0 pad, 1 pluck, 2 bass,
-; 3 bell), MIDI note, velocity.
+; musicdata.inc - the tracks of music.asm, written by tools/music/compose.py (edit that, then run it):
+; keys, tempi and forms from the cohesion plan's briefs. NOTE tick (sixteenths), instrument (0 pad,
+; 1 pluck, 2 bass, 3 bell), MIDI note, velocity.
 
 ; Hearth: 72 bpm, 16 bars, Dm Bb F C
 align 4
