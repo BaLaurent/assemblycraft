@@ -47,6 +47,7 @@ align 4
 f_vol_click: dd 0.6
 f_vol_coin:  dd 0.7
 f_vol_full:  dd 1.0
+f_vol_respec: dd 0.8
 f_chest:     dd 1.2                     ; chest height above the feet (effect origin)
 f_burst:     dd 3.0                     ; level-up burst speed
 f_drop_y:    dd 0.5                     ; overflow drops appear this far above the feet
@@ -1853,6 +1854,9 @@ rpg_respec_free:
     lea     rdi, [s_respec]
     mov     esi, RGBA(255, 215, 60, 255)
     call    hud_banner
+    mov     edi, SND_RESPEC
+    movss   xmm0, [f_vol_respec]
+    call    audio_play
     pop     rbp
     ret
 

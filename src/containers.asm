@@ -13,7 +13,7 @@ global cont_fill_from_inv
 extern world_origin_x, world_origin_z, world_get, world_set, world_column_ready, drops_spawn
 extern item_max_stack, item_burn, item_smelt
 extern net_role, net_cont_removed
-extern inv_container, inv_count, inv_remove_one, inv_take_stack
+extern inv_container, inv_count, inv_remove_one, inv_take_stack, audio_play_local_at
 
 %define SLOT_IN   (CONTAINER.slots)
 %define SLOT_FUEL (CONTAINER.slots + 4)
@@ -22,6 +22,7 @@ extern inv_container, inv_count, inv_remove_one, inv_take_stack
 section .rodata
 align 4
 c_half: dd 0.5
+c_vol_smelt: dd 0.7
 
 section .bss
 alignb 16
@@ -381,6 +382,16 @@ furnace_step:
     mov     [rbx + SLOT_OUT], r9b
     mov     [rbx + SLOT_OUT + 1], al
     mov     word [rbx + SLOT_OUT + 2], 0
+    cvtsi2ss xmm0, r12d                 ; the sizzle and ding of a finished item, at the furnace
+    addss   xmm0, [c_half]
+    cvtsi2ss xmm1, dword [rbx + CONTAINER.y]
+    addss   xmm1, [c_half]
+    cvtsi2ss xmm2, r13d
+    addss   xmm2, [c_half]
+    movss   xmm3, [c_vol_smelt]
+    mov     edi, SND_SMELT
+    call    audio_play_local_at
+    mov     r8d, 1                      ; (still smelting: the call clobbered it)
 .cooked:
     test    r8d, r8d
     jnz     .block

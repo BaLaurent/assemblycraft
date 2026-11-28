@@ -122,7 +122,7 @@ t_burns:    db 1, 0, 0, 1, 0, 0, 0, 0   ; sunlight hurts the undead
 t_say:      db SND_ZOMBIE_SAY, SND_PIG_SAY, 0xFF, SND_SKELETON_SAY, SND_SPIDER_SAY, SND_CHICKEN_SAY
             db SND_BOSS_ROAR, SND_VILLAGER
 t_hurt:     db SND_ZOMBIE_HURT, SND_PIG_HURT, SND_CREEPER_HURT, SND_SKELETON_HURT
-            db SND_SPIDER_HURT, SND_CHICKEN_HURT, SND_SKELETON_HURT, SND_VILLAGER
+            db SND_SPIDER_HURT, SND_CHICKEN_HURT, SND_BOSS_HURT, SND_VILLAGER
 ; death drops, 8 bytes per type: two (item, base, range) entries, count = base + rng % range;
 ; item 0 = unused entry. Folk and the boss have none here: mob_drops special-cases them (folk_drops).
 t_drops:    db ROTTEN_FLESH, 0, 3, 0, 0, 0, 0, 0
@@ -169,6 +169,7 @@ c_tiny:     dd 0.0001
 c_day:      dd 0.8                      ; brightness at which zombies burn
 c_vol_say:  dd 0.7
 c_vol_hurt: dd 1.0
+c_vol_die:  dd 0.9
 c_glide:    dd -3.0                     ; slowest a chicken falls, blocks/s
 c_load_xz:  dd 65536.0                  ; a saved mob lies within this many blocks of the origin...
 c_load_y:   dd 256.0                    ; ...and below this height
@@ -3461,6 +3462,20 @@ mob_damage:
 .check_dead:
     cmp     dword [rbx + MOB.health], 0
     jg      .alive
+    cmp     byte [net_applying], 0
+    jne     .died                       ; (as the hurt sound: the guest who struck made it and sent it on)
+    mov     edi, SND_MOB_DIE            ; the death: a puff, the King's long fall
+    movss   xmm3, [c_vol_die]
+    cmp     dword [rbx + MOB.type], MOB_BOSS
+    jne     .death_sound
+    mov     edi, SND_BOSS_DIE
+    movss   xmm3, [c_one]
+.death_sound:
+    movss   xmm0, [rbx + BODY.x]
+    movss   xmm1, [rbx + BODY.y]
+    movss   xmm2, [rbx + BODY.z]
+    call    audio_play_at
+.died:
     cmp     dword [rbx + MOB.tagged], 0
     jle     .origin
     cmp     byte [net_role], NET_ROLE_OFF

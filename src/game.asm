@@ -1390,7 +1390,7 @@ try_rune:
     lea     rax, [item_names]
     mov     rdi, [rax + (RUNE_FIRST)*8 + rbx*8]
     call    rpg_rune_banner
-    mov     edi, SND_SPELL
+    mov     edi, SND_RUNE_LEARN
     movss   xmm0, [vol_drink]
     call    audio_play
     call    swing_hand

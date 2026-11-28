@@ -1057,7 +1057,29 @@ endstruc                                ; 24
 %define SND_LEGENDARY   59
 %define SND_ENGINE      60              ; a plane's engine: idle chunk and flat-out chunk (planes_hum)
 %define SND_ENGINE_HIGH 61
-%define NUM_SOUNDS      62
+%define SND_DEATH       62              ; the player dies
+%define SND_CRAFT       63              ; a crafted item is taken
+%define SND_SMELT       64              ; a furnace finishes an item
+%define SND_RUNE_LEARN  65
+%define SND_RESPEC      66
+%define SND_MOB_DIE     67
+%define SND_BOSS_HURT   68
+%define SND_BOSS_DIE    69
+%define SND_FROST_CAST  70
+%define SND_SHOCK_CAST  71
+%define SND_POISON_CAST 72
+%define SND_AMB_BIRD    73              ; ambience (ambience.asm, CAT_AMBIENT)
+%define SND_AMB_BIRD2   74
+%define SND_AMB_CRICKET 75
+%define SND_AMB_OWL     76
+%define SND_AMB_WIND    77
+%define SND_AMB_DRIP    78
+%define SND_AMB_WATER   79
+%define SND_MUS_PAD     80              ; the music's instruments (music.asm, CAT_MUSIC), at their reference notes
+%define SND_MUS_PLUCK   81
+%define SND_MUS_BASS    82
+%define SND_MUS_BELL    83
+%define NUM_SOUNDS      84
 %define W_PULSE   0                     ; SFXLAYER.wave
 %define W_TRI     1                     ; 2A03 32-step triangle
 %define W_SAW     2

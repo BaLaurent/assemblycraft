@@ -6,11 +6,15 @@ default rel
 
 global test_sfx_clean_edges, test_audio_pan, test_audio_caps_jitter_limiter, test_planes_hum
 global test_audio_categories, test_audio_music_voices_reserved
+global test_ambience_context, test_music_schedules, test_music_context
 
 extern sfx_build, sfx_table, sfx_pool
 extern audio_mix, audio_reset, audio_enabled, audio_play, audio_play_at, audio_play_note, voices
 extern settings, player, rng_seed, rng_next
 extern planes, planes_clear, planes_hum
+extern ambience_update, ambience_reset, ambience_ctx, amb_fired, amb_mask, surv
+extern music_update, music_reset, music_start, music_track, music_wait, music_ctx, trk_hearth
+extern app_state, app_in_world, mobs_clear
 
 ; SETF mem, float literal
 %macro SETF 2
@@ -43,6 +47,17 @@ lim_set:
     db SND_EXPLODE, SND_EXPLODE, SND_EXPLODE, SND_SHOTGUN, SND_SHOTGUN, SND_MUSKET, SND_MUSKET
     db SND_PISTOL, SND_PISTOL, SND_PISTOL, SND_SLAM, SND_BOSS_ROAR, SND_LAUNCHER, SND_LAUNCHER
     db SND_HEAVY, SND_CRIT
+align 4
+t_track:                                ; 120 bpm: a sixteenth is 0.125 s
+    dd 120, 16
+    dd 0
+    db 0, 67, 127, 0                    ; the pad a fifth over its C4: 2^(7/12)
+    dd 2
+    db 3, 79, 127, 0                    ; the bell a fourth under its C6: 2^(-5/12)
+    dd 4
+    db 2, 36, 127, 0                    ; the bass at its C2: 1.0
+    dd -1, 0
+t_steps:    dq 6435179894, 3217589947, 4294967296   ; the steps of those notes, 32.32
 align 2
 flat_buf: times 64 dw 20000             ; negative control: starts at full level (onset click)
 ramp_buf:                               ; negative control: ends at full level (tail click)
@@ -561,6 +576,202 @@ test_audio_music_voices_reserved:
     jne     .out
     xor     ebx, ebx
 .out:
+    call    default_sliders
+    call    mix_teardown
+    mov     eax, ebx
+    add     rsp, 8
+    pop     r12
+    pop     rbx
+    ret
+
+; music_voices() -> eax how many of the music's voices are playing. Leaf.
+music_voices:
+    lea     rdx, [voices + SFX_VOICES * VOICE_size]
+    xor     eax, eax
+    mov     ecx, MUSIC_VOICES
+.l:
+    cmp     dword [rdx + VOICE.len], 0
+    je      .next
+    inc     eax
+.next:
+    add     rdx, VOICE_size
+    dec     ecx
+    jnz     .l
+    ret
+
+; steps_amb(edi dt as float bits, esi n): n calls of ambience_update(dt)
+steps_amb:
+    push    rbx
+    push    r12
+    sub     rsp, 8
+    mov     [rsp], edi
+    mov     ebx, esi
+.l:
+    movss   xmm0, [rsp]
+    call    ambience_update
+    dec     ebx
+    jnz     .l
+    add     rsp, 8
+    pop     r12
+    pop     rbx
+    ret
+
+; test_ambience_context: underground (the context held), 100 s of updates play only drips, between 8
+; and 26 of them (one every 4..11 s); with the Ambience slider at 0 none plays
+test_ambience_context:
+    push    rbx
+    call    mix_setup
+    mov     dword [surv + SURVIVAL.dead], 0
+    lea     rdi, [ambience_ctx]
+    mov     ecx, 6
+    xor     eax, eax
+    rep     stosd
+    mov     dword [ambience_ctx], 1             ; AMBCTX.under
+    mov     dword [ambience_ctx + 20], 1        ; AMBCTX.frozen
+    mov     ebx, 1
+    call    ambience_reset
+    mov     edi, __float32__(0.05)
+    mov     esi, 2000
+    call    steps_amb
+    cmp     dword [amb_mask], 1 << (SND_AMB_DRIP - SND_AMB_BIRD)
+    jne     .out
+    mov     ebx, 2
+    cmp     dword [amb_fired], 8
+    jb      .out
+    cmp     dword [amb_fired], 26
+    ja      .out
+    mov     ebx, 3
+    mov     dword [settings + SETTINGS.vol_ambience], 0
+    call    ambience_reset
+    mov     edi, __float32__(0.05)
+    mov     esi, 2000
+    call    steps_amb
+    cmp     dword [amb_fired], 0
+    jne     .out
+    xor     ebx, ebx
+.out:
+    mov     dword [ambience_ctx + 20], 0        ; the context is read again
+    call    default_sliders
+    call    mix_teardown
+    mov     eax, ebx
+    pop     rbx
+    ret
+
+; music_step(edi float dt): music_update(dt)
+%macro MUSIC_STEP 1
+    mov     dword [rsp], __float32__(%1)
+    movss   xmm0, [rsp]
+    call    music_update
+%endmacro
+
+; test_music_schedules: a three-note track at 120 bpm (sixteenths 0, 2, 4 = 0, 0.25, 0.5 s): after
+; 0.26 s two music voices play, after 0.6 s three, each at 2^((note - reference) / 12) of the pool's
+; pitch (within 1 part in 8192)
+test_music_schedules:
+    push    rbx
+    push    r12
+    sub     rsp, 8
+    call    mix_setup
+    mov     eax, [app_in_world]
+    mov     [rsp + 4], eax
+    mov     dword [app_in_world], 0             ; the title's context, held
+    mov     dword [settings + SETTINGS.vol_music], 100
+    call    music_reset
+    MUSIC_STEP 0.0                              ; the context is taken
+    lea     rdi, [t_track]
+    call    music_start
+    mov     ebx, 1
+    MUSIC_STEP 0.26
+    call    music_voices
+    cmp     eax, 2
+    jne     .out
+    mov     ebx, 2
+    MUSIC_STEP 0.34
+    call    music_voices
+    cmp     eax, 3
+    jne     .out
+    mov     ebx, 3
+    lea     r8, [voices + SFX_VOICES * VOICE_size]
+    lea     r9, [t_steps]
+    mov     r12d, 3
+.step:
+    mov     rax, [r8 + VOICE.step]
+    mov     rcx, [r9]
+    sub     rax, rcx
+    mov     rdx, rax                    ; |step - expected| < expected >> 13
+    sar     rdx, 63
+    xor     rax, rdx
+    sub     rax, rdx
+    shr     rcx, 13
+    cmp     rax, rcx
+    jae     .out
+    add     r8, VOICE_size
+    add     r9, 8
+    dec     r12d
+    jnz     .step
+    xor     ebx, ebx
+.out:
+    mov     eax, [rsp + 4]
+    mov     [app_in_world], eax
+    call    music_reset
+    call    default_sliders
+    call    mix_teardown
+    mov     eax, ebx
+    add     rsp, 8
+    pop     r12
+    pop     rbx
+    ret
+
+; test_music_context: on the title screens the title's track starts 1 s after; entering the world stops
+; it and waits 20 s; with the Music slider at 0 nothing starts
+test_music_context:
+    push    rbx
+    push    r12
+    sub     rsp, 8
+    call    mix_setup
+    call    mobs_clear
+    mov     eax, [app_in_world]
+    mov     [rsp + 4], eax
+    mov     r12d, [app_state]
+    mov     dword [app_state], ST_TITLE
+    mov     dword [app_in_world], 0
+    mov     dword [settings + SETTINGS.vol_music], 100
+    call    music_reset
+    mov     ebx, 1
+    MUSIC_STEP 0.5
+    cmp     qword [music_track], 0
+    jne     .out                        ; not before its second
+    MUSIC_STEP 0.6
+    lea     rax, [trk_hearth]
+    cmp     [music_track], rax
+    jne     .out
+    call    music_voices
+    test    eax, eax
+    jz      .out
+    mov     ebx, 2
+    mov     dword [app_in_world], 1
+    MUSIC_STEP 0.01
+    cmp     qword [music_track], 0
+    jne     .out
+    cmp     dword [music_wait], __float32__(19.9)
+    jb      .out                        ; (a positive float compares as an integer)
+    mov     ebx, 3
+    call    audio_reset
+    call    music_reset
+    mov     dword [app_in_world], 0
+    mov     dword [settings + SETTINGS.vol_music], 0
+    MUSIC_STEP 2.0
+    cmp     qword [music_track], 0
+    jne     .out
+    call    music_voices
+    test    eax, eax
+    jnz     .out
+    xor     ebx, ebx
+.out:
+    mov     eax, [rsp + 4]
+    mov     [app_in_world], eax
+    mov     [app_state], r12d
+    call    music_reset
     call    default_sliders
     call    mix_teardown
     mov     eax, ebx

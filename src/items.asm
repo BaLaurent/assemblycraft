@@ -1353,7 +1353,7 @@ inv_click:
 .crafted:
     call    craft_consume
 .pop:
-    mov     edi, SND_POP
+    mov     edi, SND_CRAFT
     movss   xmm0, [f_pop]
     call    audio_play
     mov     eax, 1

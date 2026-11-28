@@ -1,4 +1,4 @@
-; sfx.asm - procedural chip sound effects: the 62 game sounds rendered once into one int16 pool.
+; sfx.asm - procedural chip sound effects: the 84 game sounds rendered once into one int16 pool.
 ; Each sound is the sum of a few chip-instrument layers: band-limited pulse (variable duty) and saw,
 ; a 2A03-style 32-step triangle and a 15-bit LFSR noise channel (long or short mode), with a
 ; per-32-sample pitch tick (glide, tracker arpeggio, delayed vibrato), one-pole high/low-pass and an
@@ -184,6 +184,28 @@ sfx_info:
     SINFO  6113,   0, 1, 100            ; 59 LEGENDARY
     SINFO  2300,  40, 5,   0            ; 60 ENGINE (a cap of 5: two planes in range, two chunks each while they crossfade)
     SINFO  2450,  40, 5,   0            ; 61 ENGINE_HIGH
+    SINFO  4279,   0, 1,  20            ; 62 DEATH
+    SINFO  3866,  60, 2,   0            ; 63 CRAFT
+    SINFO  3866,  40, 2,  10            ; 64 SMELT
+    SINFO  3814,   0, 1,  30            ; 65 RUNE_LEARN
+    SINFO  4249,   0, 1,  20            ; 66 RESPEC
+    SINFO  4028, 200, 3,   0            ; 67 MOB_DIE
+    SINFO  4932, 100, 2,  20            ; 68 BOSS_HURT
+    SINFO  9864,   0, 1,  40            ; 69 BOSS_DIE
+    SINFO  4249,  80, 3,  10            ; 70 FROST_CAST
+    SINFO  4249,  80, 3,   0            ; 71 SHOCK_CAST
+    SINFO  4249,  80, 3,   0            ; 72 POISON_CAST
+    SINFO  3071, 300, 2,  20, CAT_AMBIENT ; 73 AMB_BIRD
+    SINFO  3071, 300, 2,  20, CAT_AMBIENT ; 74 AMB_BIRD2
+    SINFO  2174, 150, 2,   0, CAT_AMBIENT ; 75 AMB_CRICKET
+    SINFO  3071, 100, 1,  30, CAT_AMBIENT ; 76 AMB_OWL
+    SINFO  2174, 200, 2,   0, CAT_AMBIENT ; 77 AMB_WIND
+    SINFO  3071, 400, 2,  60, CAT_AMBIENT ; 78 AMB_DRIP
+    SINFO  2174, 200, 2,   0, CAT_AMBIENT ; 79 AMB_WATER
+    SINFO  1242,   0, 8,  30, CAT_MUSIC ; 80 MUS_PAD   (reference note 60)
+    SINFO  1242,   0, 8,  20, CAT_MUSIC ; 81 MUS_PLUCK (72)
+    SINFO  1564,   0, 8,   0, CAT_MUSIC ; 82 MUS_BASS  (36)
+    SINFO   986,   0, 8,  40, CAT_MUSIC ; 83 MUS_BELL  (84)
 %if $ - sfx_info != NUM_SOUNDS * SFXINFO_size
     %error "sfx_info must hold NUM_SOUNDS rows"
 %endif
@@ -1177,6 +1199,239 @@ layers:
     LAYER SND_ENGINE_HIGH, W_NOISE93, 0.245, 0.03, 0.45, 66.0, 66.0, 0.0
     ENV 0.002, 0.012, 0.0, 0.012
     FILT 2600.0, 200.0
+    LEND
+; 62 DEATH: a falling minor motif, D5 A4 F4 D4, over a D3 drone (soft triangle lead: no beep)
+    LAYER SND_DEATH, W_TRI, 0.0, 0.25, 1.0, 74.0, 74.0, 0.0
+    ENV 0.006, 0.0, 1.0, 0.02
+    FILT 2500.0, 0.0
+    LEND
+    LAYER SND_DEATH, W_TRI, 0.25, 0.25, 1.0, 69.0, 69.0, 0.0
+    ENV 0.006, 0.0, 1.0, 0.02
+    FILT 2500.0, 0.0
+    LEND
+    LAYER SND_DEATH, W_TRI, 0.50, 0.25, 1.0, 65.0, 65.0, 0.0
+    ENV 0.006, 0.0, 1.0, 0.02
+    FILT 2500.0, 0.0
+    LEND
+    LAYER SND_DEATH, W_TRI, 0.75, 0.65, 1.0, 62.0, 62.0, 0.0
+    VIB 0.25, 5.0, 0.2
+    ENV 0.006, 0.25, 0.3, 0.35
+    FILT 2500.0, 0.0
+    LEND
+    LAYER SND_DEATH, W_PULSE, 0.0, 1.0, 0.15, 74.0, 62.0, 0.9  ; a faint low-passed edge on the fall
+    DUTY 0.5, 0.5
+    ENV 0.01, 0.3, 0.0, 0.2
+    FILT 1200.0, 0.0
+    LEND
+    LAYER SND_DEATH, W_TRI, 0.0, 1.40, 0.8, 50.0, 50.0, 0.0
+    ENV 0.05, 0.6, 0.4, 0.40
+    LEND
+; 63 CRAFT: a woody knock and a bright tick
+    LAYER SND_CRAFT, W_TRI, 0.0, 0.10, 1.0, 55.0, 50.0, 0.03
+    ENV 0.0015, 0.03, 0.0, 0.03
+    LEND
+    LAYER SND_CRAFT, W_PULSE, 0.0, 0.03, 0.4, 84.0, 84.0, 0.0
+    DUTY 0.125, 0.125
+    ENV 0.0015, 0.008, 0.0, 0.01
+    LEND
+; 64 SMELT: a fading sizzle, then a ding
+    LAYER SND_SMELT, W_NOISE, 0.0, 0.32, 0.8, 96.0, 90.0, 0.3
+    ENV 0.01, 0.12, 0.0, 0.08
+    FILT 0.0, 3000.0
+    LEND
+    LAYER SND_SMELT, W_TRI, 0.22, 0.28, 1.0, 88.0, 88.0, 0.0
+    ENV 0.0015, 0.08, 0.0, 0.10
+    LEND
+; 65 RUNE_LEARN: D4 A4 D5 F#5 rising, the last one trembling (soft triangles), a triangle an octave below
+    LAYER SND_RUNE_LEARN, W_TRI, 0.0, 0.12, 1.0, 62.0, 62.0, 0.0
+    ENV 0.006, 0.0, 1.0, 0.015
+    FILT 3000.0, 0.0
+    LEND
+    LAYER SND_RUNE_LEARN, W_TRI, 0.12, 0.12, 1.0, 69.0, 69.0, 0.0
+    ENV 0.006, 0.0, 1.0, 0.015
+    FILT 3000.0, 0.0
+    LEND
+    LAYER SND_RUNE_LEARN, W_TRI, 0.24, 0.12, 1.0, 74.0, 74.0, 0.0
+    ENV 0.006, 0.0, 1.0, 0.015
+    FILT 3000.0, 0.0
+    LEND
+    LAYER SND_RUNE_LEARN, W_TRI, 0.36, 0.54, 1.0, 78.0, 78.0, 0.0
+    VIB 0.3, 6.0, 0.15
+    ENV 0.006, 0.2, 0.3, 0.20
+    FILT 3000.0, 0.0
+    LEND
+    LAYER SND_RUNE_LEARN, W_TRI, 0.0, 0.12, 0.7, 50.0, 50.0, 0.0
+    ENV 0.0015, 0.0, 1.0, 0.015
+    LEND
+    LAYER SND_RUNE_LEARN, W_TRI, 0.12, 0.12, 0.7, 57.0, 57.0, 0.0
+    ENV 0.0015, 0.0, 1.0, 0.015
+    LEND
+    LAYER SND_RUNE_LEARN, W_TRI, 0.24, 0.12, 0.7, 62.0, 62.0, 0.0
+    ENV 0.0015, 0.0, 1.0, 0.015
+    LEND
+    LAYER SND_RUNE_LEARN, W_TRI, 0.36, 0.54, 0.7, 66.0, 66.0, 0.0
+    ENV 0.0015, 0.2, 0.3, 0.20
+    LEND
+; 66 RESPEC: a saw that falls an octave, then rises a fifth, low-passed
+    LAYER SND_RESPEC, W_SAW, 0.0, 0.32, 1.0, 69.0, 57.0, 0.28
+    ENV 0.01, 0.0, 1.0, 0.04
+    FILT 2000.0, 0.0
+    LEND
+    LAYER SND_RESPEC, W_SAW, 0.30, 0.30, 1.0, 57.0, 64.0, 0.2
+    ENV 0.01, 0.15, 0.4, 0.08
+    FILT 2000.0, 0.0
+    LEND
+; 67 MOB_DIE: a dull puff and a falling blip
+    LAYER SND_MOB_DIE, W_NOISE, 0.0, 0.25, 0.8, 76.0, 70.0, 0.2
+    ENV 0.0015, 0.06, 0.0, 0.06
+    FILT 2000.0, 0.0
+    LEND
+    LAYER SND_MOB_DIE, W_TRI, 0.0, 0.35, 1.0, 60.0, 36.0, 0.3
+    ENV 0.0015, 0.12, 0.0, 0.08
+    LEND
+; 68 BOSS_HURT: a short growl with grit
+    LAYER SND_BOSS_HURT, W_SAW, 0.0, 0.40, 1.0, 33.0, 29.0, 0.3
+    ENV 0.01, 0.15, 0.3, 0.10
+    FILT 1500.0, 0.0
+    LEND
+    LAYER SND_BOSS_HURT, W_NOISE93, 0.0, 0.30, 0.3, 62.0, 58.0, 0.2
+    ENV 0.005, 0.10, 0.0, 0.08
+    FILT 1800.0, 0.0
+    LEND
+; 69 BOSS_DIE: a long fall, a swelling roar of noise and three descending blows
+    LAYER SND_BOSS_DIE, W_SAW, 0.0, 1.90, 1.0, 40.0, 16.0, 1.7
+    VIB 0.6, 5.0, 0.0
+    ENV 0.05, 0.8, 0.4, 0.50
+    FILT 1400.0, 0.0
+    LEND
+    LAYER SND_BOSS_DIE, W_NOISE, 0.0, 1.80, 0.6, 70.0, 52.0, 1.6
+    ENV 0.6, 0.0, 1.0, 0.60
+    FILT 1600.0, 60.0
+    LEND
+    LAYER SND_BOSS_DIE, W_TRI, 0.3, 0.35, 1.0, 45.0, 45.0, 0.0
+    ENV 0.0015, 0.12, 0.0, 0.10
+    LEND
+    LAYER SND_BOSS_DIE, W_TRI, 0.7, 0.35, 1.0, 41.0, 41.0, 0.0
+    ENV 0.0015, 0.12, 0.0, 0.10
+    LEND
+    LAYER SND_BOSS_DIE, W_TRI, 1.1, 0.75, 1.0, 38.0, 38.0, 0.0
+    ENV 0.0015, 0.20, 0.0, 0.20
+    LEND
+; 70 FROST_CAST: a glassy rising arpeggio
+    LAYER SND_FROST_CAST, W_PULSE, 0.0, 0.35, 1.0, 84.0, 96.0, 0.25
+    DUTY 0.125, 0.125
+    ARP 7.0, 12.0, 40.0
+    ENV 0.003, 0.12, 0.2, 0.08
+    FILT 0.0, 1500.0
+    LEND
+    LAYER SND_FROST_CAST, W_NOISE, 0.0, 0.20, 0.2, 98.0, 98.0, 0.0
+    ENV 0.002, 0.05, 0.0, 0.05
+    FILT 0.0, 6000.0
+    LEND
+; 71 SHOCK_CAST: a crackle and a falling zap
+    LAYER SND_SHOCK_CAST, W_NOISE93, 0.0, 0.18, 0.7, 88.0, 80.0, 0.15
+    ENV 0.0015, 0.05, 0.0, 0.05
+    FILT 0.0, 1200.0
+    LEND
+    LAYER SND_SHOCK_CAST, W_PULSE, 0.0, 0.25, 1.0, 90.0, 60.0, 0.2
+    ENV 0.0015, 0.08, 0.0, 0.06
+    LEND
+; 72 POISON_CAST: a bubbling wobble over a soft hiss
+    LAYER SND_POISON_CAST, W_TRI, 0.0, 0.40, 1.0, 52.0, 55.0, 0.2
+    VIB 1.5, 12.0, 0.0
+    ENV 0.01, 0.15, 0.3, 0.10
+    LEND
+    LAYER SND_POISON_CAST, W_NOISE, 0.0, 0.35, 0.2, 90.0, 86.0, 0.3
+    ENV 0.03, 0.10, 0.0, 0.10
+    FILT 0.0, 3000.0
+    LEND
+; 73 AMB_BIRD: a two-note chirp
+    LAYER SND_AMB_BIRD, W_PULSE, 0.0, 0.09, 1.0, 94.0, 98.0, 0.05
+    DUTY 0.125, 0.125
+    ENV 0.003, 0.03, 0.0, 0.02
+    LEND
+    LAYER SND_AMB_BIRD, W_PULSE, 0.14, 0.12, 1.0, 98.0, 102.0, 0.06
+    DUTY 0.125, 0.125
+    ENV 0.003, 0.04, 0.0, 0.03
+    LEND
+; 74 AMB_BIRD2: a quick three-note trill
+    LAYER SND_AMB_BIRD2, W_TRI, 0.0, 0.10, 1.0, 92.0, 92.0, 0.0
+    ARP 2.0, 0.0, 30.0
+    ENV 0.003, 0.03, 0.0, 0.02
+    LEND
+    LAYER SND_AMB_BIRD2, W_TRI, 0.13, 0.10, 1.0, 94.0, 94.0, 0.0
+    ARP 2.0, 0.0, 30.0
+    ENV 0.003, 0.03, 0.0, 0.02
+    LEND
+    LAYER SND_AMB_BIRD2, W_TRI, 0.26, 0.12, 1.0, 92.0, 90.0, 0.08
+    ARP 2.0, 0.0, 30.0
+    ENV 0.003, 0.04, 0.0, 0.03
+    LEND
+; 75 AMB_CRICKET: three short high chirps
+    LAYER SND_AMB_CRICKET, W_NOISE93, 0.0, 0.03, 1.0, 96.0, 96.0, 0.0
+    ENV 0.003, 0.0, 1.0, 0.01
+    FILT 0.0, 5000.0
+    LEND
+    LAYER SND_AMB_CRICKET, W_NOISE93, 0.08, 0.03, 1.0, 96.0, 96.0, 0.0
+    ENV 0.003, 0.0, 1.0, 0.01
+    FILT 0.0, 5000.0
+    LEND
+    LAYER SND_AMB_CRICKET, W_NOISE93, 0.16, 0.03, 1.0, 96.0, 96.0, 0.0
+    ENV 0.003, 0.0, 1.0, 0.01
+    FILT 0.0, 5000.0
+    LEND
+; 76 AMB_OWL: hoo-hoo, G3 then F3
+    LAYER SND_AMB_OWL, W_TRI, 0.0, 0.40, 1.0, 57.0, 57.0, 0.0
+    ENV 0.08, 0.2, 0.5, 0.15
+    LEND
+    LAYER SND_AMB_OWL, W_TRI, 0.50, 0.48, 1.0, 55.0, 55.0, 0.0
+    ENV 0.08, 0.25, 0.4, 0.20
+    LEND
+; 77 AMB_WIND: a slow gust
+    LAYER SND_AMB_WIND, W_NOISE, 0.0, 1.95, 1.0, 70.0, 66.0, 1.9
+    ENV 0.8, 0.0, 1.0, 0.90
+    FILT 700.0, 0.0
+    LEND
+; 78 AMB_DRIP: a drop falling into a pool
+    LAYER SND_AMB_DRIP, W_TRI, 0.0, 0.12, 1.0, 88.0, 76.0, 0.05
+    ENV 0.0015, 0.03, 0.0, 0.04
+    LEND
+; 79 AMB_WATER: a soft swell of lapping water
+    LAYER SND_AMB_WATER, W_NOISE, 0.0, 0.90, 1.0, 80.0, 76.0, 0.8
+    ENV 0.30, 0.0, 1.0, 0.40
+    FILT 1500.0, 400.0
+    LEND
+; 80 MUS_PAD: the music's pad at C4 (music.asm pitches it): a triangle with its steps smoothed
+    LAYER SND_MUS_PAD, W_TRI, 0.0, 1.95, 1.0, 60.0, 60.0, 0.0
+    VIB 0.08, 5.0, 0.5
+    ENV 0.25, 0.5, 0.8, 0.80
+    FILT 1800.0, 0.0
+    LEND
+; 81 MUS_PLUCK: a soft pluck at C5: a triangle body, a little low-passed pulse for the string
+    LAYER SND_MUS_PLUCK, W_TRI, 0.0, 0.70, 1.0, 72.0, 72.0, 0.0
+    ENV 0.006, 0.30, 0.0, 0.12
+    FILT 2500.0, 0.0
+    LEND
+    LAYER SND_MUS_PLUCK, W_PULSE, 0.0, 0.40, 0.25, 72.0, 72.0, 0.0
+    ENV 0.006, 0.15, 0.0, 0.10
+    FILT 1500.0, 0.0
+    LEND
+; 82 MUS_BASS: a round triangle bass at C2
+    LAYER SND_MUS_BASS, W_TRI, 0.0, 1.0, 1.0, 36.0, 36.0, 0.0
+    ENV 0.005, 0.9, 0.2, 0.10
+    FILT 600.0, 0.0
+    LEND
+; 83 MUS_BELL: a soft bell at C6: a triangle, a short twelfth above for the strike, a warm octave below
+    LAYER SND_MUS_BELL, W_TRI, 0.0, 1.50, 1.0, 84.0, 84.0, 0.0
+    ENV 0.004, 0.6, 0.0, 0.30
+    FILT 3500.0, 0.0
+    LEND
+    LAYER SND_MUS_BELL, W_TRI, 0.0, 0.40, 0.15, 103.0, 103.0, 0.0
+    ENV 0.004, 0.08, 0.0, 0.10
+    FILT 4000.0, 0.0
+    LEND
+    LAYER SND_MUS_BELL, W_TRI, 0.0, 1.50, 0.5, 72.0, 72.0, 0.0
+    ENV 0.004, 0.6, 0.0, 0.30
     LEND
 layers_end:
 

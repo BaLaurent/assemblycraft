@@ -213,6 +213,9 @@ lower_health:
     mov     dword [surv + SURVIVAL.health], 0
     mov     dword [surv + SURVIVAL.dead], 1
     mov     [surv + SURVIVAL.death_cause], ebx
+    mov     edi, SND_DEATH
+    movss   xmm0, [k_1]
+    call    audio_play
     jmp     .out
 .store:
     mov     [surv + SURVIVAL.health], eax

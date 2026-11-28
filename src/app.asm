@@ -23,6 +23,7 @@ extern screen_title, screen_worlds, screen_create, screen_rename, screen_delete
 extern screen_settings, screen_controls, screen_audio, screen_pause, screen_inventory
 extern screen_crafting, screen_death, screen_loading, screen_furnace, screen_chest
 extern audio_update, player, body_init, world_origin_x, world_origin_z, world_header
+extern ambience_update, ambience_reset, music_update
 extern mobs_clear, inv, inv_sel, inv_close_screen, craft_size, surv, item_names
 extern inv_container, hand_render, drops_clear, arrows_clear, tnt_clear
 extern fire_clear, fx_clear, game_aim, game_heavy_s
@@ -423,14 +424,15 @@ app_wait_area:
     pop     rbp
     ret
 
-; enter_world(): start playing the loaded/created world; the character gets the common kit once and,
-; while it has no skill, a banner that points at the grimoire (rpg_begin)
+; enter_world(): start playing the loaded/created world; the character gets the common kit once and
+; its first steps are brought up to date (rpg_begin); the ambience starts afresh
 enter_world:
     push    rbp
     mov     rbp, rsp
     mov     dword [app_in_world], 1
     mov     dword [autosave_timer], 0
     call    rpg_begin
+    call    ambience_reset
     mov     edi, ST_PLAYING
     call    app_goto
     pop     rbp
@@ -991,6 +993,8 @@ update_state:
 .open:
     call    app_goto
 .autosave:
+    movss   xmm0, [frame_dt]            ; birds, wind, drips around the player
+    call    ambience_update
     movss   xmm0, [frame_dt]            ; the ending, a few seconds after the King's first fall
     call    ending_step
     test    eax, eax
@@ -1226,6 +1230,8 @@ app_run:
     mov     [ui_input + UIINPUT.typed_len], eax     ; (the T that opened the chat is not its first letter)
     mov     dword [ui_input + UIINPUT.key_pressed], -1
 .same_state:
+    movss   xmm0, [frame_dt]            ; the music follows the context in every state
+    call    music_update
     movss   xmm0, [frame_dt]
     call    audio_update
     lea     rbx, [panorama_cam]         ; the world is streamed around the player, or the title's camera

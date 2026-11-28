@@ -702,6 +702,25 @@ spells_cast_stack:
     pop     rbp
     ret
 
+; cast_sound(eax SPELLPLAN.elems mask) -> edi the SND_* of a cast: the first element in Fire, Frost,
+; Shock, Poison order has its own (FIREBALL, FROST_CAST, SHOCK_CAST, POISON_CAST), no element SPELL. Leaf.
+cast_sound:
+    mov     edi, SND_FIREBALL
+    test    eax, 1 << RUNE_FIRE
+    jnz     .ret
+    mov     edi, SND_FROST_CAST
+    test    eax, 1 << RUNE_FROST
+    jnz     .ret
+    mov     edi, SND_SHOCK_CAST
+    test    eax, 1 << RUNE_SHOCK
+    jnz     .ret
+    mov     edi, SND_POISON_CAST
+    test    eax, 1 << RUNE_POISON
+    jnz     .ret
+    mov     edi, SND_SPELL
+.ret:
+    ret
+
 ; spells_slot(edi slot 0..3, rsi eye float[3], rdx dir float[3]) -> eax 1 when it prepared or cast, 0 on a
 ; dry-fire. The key of a Mage's bar slot: an empty slot stores the runes held | armed (as far as the
 ; character knows them; nothing is paid, nothing fires; refused when they resolve to nothing); a full one
@@ -738,7 +757,8 @@ spells_slot:
     mov     edi, ebx
     mov     esi, [rsp + 48]
     call    rpg_prepare_set
-    mov     edi, SND_SPELL
+    mov     eax, [rsp + SPELLPLAN.elems] ; the plan just resolved
+    call    cast_sound
     movss   xmm0, [k_vol]
     call    audio_play
     mov     eax, 1
@@ -925,10 +945,8 @@ sp_ball:
     lea     rdx, [arrow_spell]
     mov     [rdx + rax*4], ecx
 .sound:
-    mov     edi, SND_SPELL
-    test    dword [rbx + SPELLPLAN.elems], 1 << RUNE_FIRE
-    jz      .play
-    mov     edi, SND_FIREBALL
+    mov     eax, [rbx + SPELLPLAN.elems]
+    call    cast_sound
 .play:
     movss   xmm0, [k_vol]
     call    audio_play
@@ -1057,7 +1075,8 @@ sp_laser:
     mov     rsi, r13
     movss   xmm0, [rsp + 48]
     call    net_spell_beam_out          ; the other players see the beam too
-    mov     edi, SND_SPELL
+    mov     eax, [rbx + SPELLPLAN.elems]
+    call    cast_sound
     movss   xmm0, [k_vol]
     call    audio_play
     test    dword [rbx + SPELLPLAN.mods], 1 << RUNE_PHASE
@@ -1149,7 +1168,8 @@ sp_nova:
     mov     esi, 40
     movss   xmm0, [k_6]
     call    ab_burst
-    mov     edi, SND_SPELL
+    mov     eax, [rbx + SPELLPLAN.elems]
+    call    cast_sound
     test    dword [rbx + SPELLPLAN.elems], 1 << RUNE_FROST
     jz      .sound
     mov     edi, SND_FREEZE
