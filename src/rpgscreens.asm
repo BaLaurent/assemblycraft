@@ -22,6 +22,7 @@ default rel
 
 global screen_skills, screen_character, screen_trade, screen_dialog
 global screen_shrine, screen_leader, screen_event, web_node_xy, web_pick, sheet_build, sheet_section, sheet_sec
+global panel_begin, wrap_next, s_px, s_py
 
 extern ui_w, ui_h, ui_mx, ui_my, ui_input, frame_input, settings, app_entered
 extern ui_rect, ui_frame, ui_panel, ui_text, ui_text_width, ui_text_ink, ui_text_ink_centered

@@ -27,7 +27,7 @@ extern mobs_clear, inv, inv_sel, inv_close_screen, craft_size, surv, item_names
 extern inv_container, hand_render, drops_clear, arrows_clear, tnt_clear
 extern fire_clear, fx_clear, game_aim, game_heavy_s
 extern screen_trade, screen_dialog, screen_skills, screen_character
-extern screen_shrine, screen_leader, screen_event
+extern screen_shrine, screen_leader, screen_event, screen_help
 extern debug_poll, debug_frame
 extern rpg_begin, rpg_reset, combat_reset, dmgnum_clear, light_update
 extern boats_clear, planes_clear, plane_view_cam, plane_riding, plane_view
@@ -90,6 +90,8 @@ screens:
     dq screen_crafting, screen_death, 0, screen_furnace, screen_chest
     dq screen_trade, screen_dialog, screen_skills, screen_character
     dq screen_shrine, screen_leader, debug_frame, screen_mp_join, screen_mp_host, screen_chat, screen_event
+    dq screen_help
+SCREEN_COUNT equ ($ - screens) / 8
 
 section .data
 align 4
@@ -1052,6 +1054,8 @@ draw_frame:
     je      .in_view
     cmp     eax, ST_PAUSED
     je      .in_view
+    cmp     eax, ST_HELP
+    je      .in_view
     cmp     eax, ST_INVENTORY
     je      .in_view
     cmp     eax, ST_CRAFTING
@@ -1100,8 +1104,8 @@ draw_frame:
     call    hud_draw
 .screen:
     mov     eax, [app_state]
-    cmp     eax, ST_EVENT
-    ja      .ret
+    cmp     eax, SCREEN_COUNT
+    jae     .ret
     mov     rax, [screens + rax*8]
     test    rax, rax
     jz      .ret

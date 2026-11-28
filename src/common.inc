@@ -951,6 +951,7 @@ endstruc                                ; 24
 %define ST_MP_HOST      23              ; multiplayer: host screen (mpmenu.asm)
 %define ST_CHAT         24              ; multiplayer: chat input (mpmenu.asm)
 %define ST_EVENT        25              ; an event offer: Accept / Decline (rpgscreens.asm)
+%define ST_HELP         26              ; How to Play, from the pause menu (guide.asm)
 
 ; ---- key bindings (index into SETTINGS.keys) -----------------------------
 %define BIND_FORWARD    0

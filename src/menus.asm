@@ -115,6 +115,7 @@ t_version:      db "AssemblyCraft 0.12.1", 0
 t_singleplayer: db "Singleplayer", 0
 t_multiplayer:  db "Multiplayer", 0
 t_settings:     db "Settings...", 0
+t_how:          db "How to Play", 0
 t_quit:         db "Quit Game", 0
 
 t_select:       db "Select World", 0
@@ -986,8 +987,8 @@ screen_delete:
 
 ; ---- pause ---------------------------------------------------------------------------------
 
-; screen_pause(): the game menu. Back and Settings, then by the session: offline "Open to
-; Multiplayer" (the host page) and Save and Quit; hosting "Multiplayer" (the same page), Save and
+; screen_pause(): the game menu. Back, Settings and How to Play, then by the session: offline "Open
+; to Multiplayer" (the host page) and Save and Quit; hosting "Multiplayer" (the same page), Save and
 ; Quit and the host's info line (net_host_info) under the buttons; a guest "Disconnect" (net_leave,
 ; then back to the title) and "Connected to <host>". The page grows with its rows.
 ; r12d = cx, r13d = NET_ROLE_*, r14d = ui_h / 4, ebx = y of the info line over r14
@@ -1002,11 +1003,11 @@ screen_pause:
     mov     r14d, eax                   ; ui_h / 4
     movzx   r13d, byte [net_role]
     call    dim_screen
-    mov     ecx, 140                    ; four buttons ...
-    mov     eax, 154                    ; ... and the host's info line under them
+    mov     ecx, 164                    ; five buttons ...
+    mov     eax, 178                    ; ... and the host's info line under them
     cmp     r13d, NET_ROLE_HOST
     cmove   ecx, eax
-    mov     eax, 130                    ; a guest: three buttons and its info line
+    mov     eax, 154                    ; a guest: four buttons and its info line
     cmp     r13d, NET_ROLE_GUEST
     cmove   ecx, eax
     lea     edi, [r12 - 110]            ; the page; the ribbon hangs over its top edge
@@ -1027,14 +1028,20 @@ screen_pause:
     GOTO    ST_SETTINGS
     jmp     .ret
 .not_settings:
+    BTN     t_how, r12, -100, r14, 72, 200, 1
+    test    eax, eax
+    jz      .not_how
+    GOTO    ST_HELP
+    jmp     .ret
+.not_how:
     cmp     r13d, NET_ROLE_GUEST
     je      .guest
-    lea     rdi, [t_open_mp]            ; the third button leads to the multiplayer page
+    lea     rdi, [t_open_mp]            ; the fourth button leads to the multiplayer page
     lea     rax, [t_multiplayer]
     cmp     r13d, NET_ROLE_HOST
     cmove   rdi, rax
     lea     esi, [r12 - 100]
-    lea     edx, [r14 + 72]
+    lea     edx, [r14 + 96]
     mov     ecx, 200
     mov     r8d, 1
     call    ui_button
@@ -1043,13 +1050,13 @@ screen_pause:
     GOTO    ST_MP_HOST
     jmp     .ret
 .not_mp:
-    BTN     t_save_quit, r12, -100, r14, 96, 200, 1
+    BTN     t_save_quit, r12, -100, r14, 120, 200, 1
     test    eax, eax
     jz      .infos
     call    app_quit_to_title
     jmp     .ret
 .guest:
-    BTN     t_disconnect, r12, -100, r14, 72, 200, 1
+    BTN     t_disconnect, r12, -100, r14, 96, 200, 1
     test    eax, eax
     jz      .infos
     call    net_leave                   ; saves the character on the host, then leaves
@@ -1060,13 +1067,13 @@ screen_pause:
     cmp     r13d, NET_ROLE_OFF
     je      .no_info
     lea     rdi, [line_buf]
-    mov     ebx, 122                    ; hosting: under the fourth button
+    mov     ebx, 146                    ; hosting: under the fifth button
     cmp     r13d, NET_ROLE_HOST
     jne     .info_guest
     call    net_host_info               ; "Room ABC123 - 3 players"
     jmp     .info_draw
 .info_guest:
-    mov     ebx, 98                     ; a guest: under the third
+    mov     ebx, 122                    ; a guest: under the fourth
     lea     rsi, [t_connected_to]
     call    str_append
     mov     rdi, rax
