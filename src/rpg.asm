@@ -31,11 +31,12 @@ global rpg_prepared, rpg_prepare_set
 global rpg_archetype_ranks, rpg_archetype, rpg_archetype_name, rpg_title
 global rpg_stat_info, rpg_format_stat
 global rpg_on_mob_killed, rpg_on_block_mined, rpg_on_death, rpg_load, rpg_save, rpg_give_item
+global rpg_tick
 
 extern surv, surv_max_health, combat_mana, combat_stamina, combat_refill, combat_heal
 extern inv, inv_add, inv_count, inv_remove_one, drops_spawn, player
 extern audio_play, hud_banner, fx_burst, quests_on_kill
-extern str_append, str_copy, i32_to_str, key_name, settings
+extern str_append, str_copy, i32_to_str, key_name, settings, game_mode
 extern gear_add_stats
 
 ; strings of the tables below live in their own read-only section so the records stay contiguous
@@ -589,6 +590,8 @@ rpg_keystones: resd 1                   ; bit ks (KS_*) set while that keystone 
 banner:     resb 16                     ; "Level 50!"
 web_scratch: resb WEB_MAX               ; web_valid: 1 per ranked node joined to a ranked path
 rpg_migrated: resb 1                    ; rpg_load refunded the web this session (rpg_begin keeps the banner)
+alignb 4
+play_steps: resd 1                      ; rpg_tick: simulation steps toward the next second of play
 alignb 2
 debug_stat_bonus: resw NUM_STATS        ; the debug menu's flat bonus per stat (int16), added before the caps; saved in WORLDHDR.debug_stats
 
@@ -2019,6 +2022,8 @@ rpg_on_mob_killed:
     mov     ebx, edi
     mov     r12d, esi
     mov     r13d, edx
+    add     dword [rpg_state + RPGSAVE.stat_kills], 1   ; saturating run counter
+    sbb     dword [rpg_state + RPGSAVE.stat_kills], 0
     xor     eax, eax
     cmp     ebx, NUM_MOB_TYPES
     ja      .xp
@@ -2070,9 +2075,24 @@ rpg_on_block_mined:
 .none:
     ret
 
-; rpg_on_death(): the bar is lost; level, ranks and attribute points stay
+; rpg_on_death(): the bar is lost; level, ranks and attribute points stay; one more death counted
 rpg_on_death:
     mov     dword [rpg_state + RPGSAVE.xp], 0
+    add     word [rpg_state + RPGSAVE.stat_deaths], 1
+    sbb     word [rpg_state + RPGSAVE.stat_deaths], 0
+    ret
+
+; rpg_tick(): once per simulation step: in survival every 60 steps add a second to the play time
+rpg_tick:
+    cmp     dword [game_mode], MODE_SURVIVAL
+    jne     .ret
+    inc     dword [play_steps]
+    cmp     dword [play_steps], 60
+    jb      .ret
+    mov     dword [play_steps], 0
+    add     dword [rpg_state + RPGSAVE.stat_play], 1
+    sbb     dword [rpg_state + RPGSAVE.stat_play], 0
+.ret:
     ret
 
 ; ---- save file -------------------------------------------------------------------------
@@ -2248,6 +2268,20 @@ rpg_load:
     jae     .reset
     cmp     byte [rpg_ext + RPGEXT.version], RPGX_VERSION
     jae     .current
+    ; before version 5 there were no first steps: a character that has levelled or touched the
+    ; quest chain skips them, a fresh one starts them (the counters read 0 from the old padding)
+    mov     byte [rpg_state + RPGSAVE.intro_n], 0
+    xor     eax, eax
+    cmp     ebx, 1
+    ja      .intro_done
+    cmp     word [rpg_state + RPGSAVE.quest], 0 ; quest and quest_state
+    je      .intro_set
+.intro_done:
+    mov     eax, INTRO_DONE
+.intro_set:
+    mov     [rpg_state + RPGSAVE.intro], al
+    cmp     byte [rpg_ext + RPGEXT.version], 4
+    je      .current
     cmp     byte [rpg_ext + RPGEXT.version], 3
     je      .v3
     cmp     byte [rpg_ext + RPGEXT.version], 2
@@ -2358,6 +2392,10 @@ rpg_load:
     jbe     .state_ok
     mov     byte [rpg_state + RPGSAVE.quest_state], 0
 .state_ok:
+    cmp     byte [rpg_state + RPGSAVE.intro], INTRO_DONE
+    jbe     .intro_ok
+    mov     byte [rpg_state + RPGSAVE.intro], INTRO_DONE
+.intro_ok:
     call    rpg_recompute
     jmp     .ret
 .reset:

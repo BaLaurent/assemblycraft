@@ -669,7 +669,17 @@ endstruc                                ; 24
 %define NUM_ARCHETYPES  5
 %define MAX_LEVEL       50
 %define NUM_ABILITY_SLOTS 4             ; slots of the ability bar
-%define RPGX_VERSION    4
+%define RPGX_VERSION    5               ; 5: RPGSAVE.intro and the run counters (older saves migrate in rpg_load)
+%define INTRO_WOOD      0               ; RPGSAVE.intro: the first-steps objective (intro.asm)
+%define INTRO_BENCH     1
+%define INTRO_PICK      2
+%define INTRO_PATH      3
+%define INTRO_LEADER    4
+%define INTRO_DONE      5
+%define WF_PATH_PROFILE 1               ; WORLDHDR.world_flags: the first path set the starting standings
+%define WF_BOSS_ARMED   2               ; the King's tribute is paid: the crypt wakes him again
+%define WF_ENDING_SEEN  4               ; the ending screen was shown in this world
+%define BOSS_TIER_MAX   9               ; WORLDHDR.boss_tier: King kills, +5 levels each
 %define NODE_STAT       0               ; WEBNODE.kind
 %define NODE_ABILITY    1
 %define NODE_KEYSTONE   2
@@ -1276,7 +1286,15 @@ struc RPGSAVE
     .ranks_v4:       resb 12            ; 0.7 ranks, unused since 0.8 (RPGEXT.legacy)
     .retired:        resb 2             ; 0.8 dungeon/boss flags, unused since 0.9 (WORLDHDR.sites)
     .quest_progress: resw 1
-    .pad:            resb 40
+    .intro:          resb 1             ; @24: first-steps objective 0..INTRO_DONE
+    .intro_n:        resb 1             ; progress of the current objective
+    .shards:         resw 1             ; @26: relic currency
+    .bounty_n:       resw 1             ; @28: bounties completed in this world
+    .stat_deaths:    resw 1             ; @30: run counters (saturating), shown on the ending screen
+    .stat_kills:     resd 1             ; @32
+    .stat_blocks:    resd 1             ; @36
+    .stat_play:      resd 1             ; @40: seconds played in survival
+    .pad:            resb 20
 endstruc
 %if RPGSAVE_size != 64
 %error "RPGSAVE must be 64 bytes"
@@ -1588,7 +1606,8 @@ struc WORLDHDR
     .standing:   resw 8                 ; @588: int16 per faction (FAC_*), 5 used
     .champions:  resb 1                 ; @604: bit f = faction f's champion is defeated
     .cheater:    resb 1                 ; @605: 1 once the debug menu was opened in this world, never cleared
-    .pad_a:      resb 2                 ; @606
+    .boss_tier:  resb 1                 ; @606: Fallen King kills, 0..BOSS_TIER_MAX
+    .world_flags: resb 1                ; @607: WF_*
     .plane_count: resd 1                ; @608
     .planes:     resb MAX_PLANES * PLANESAVE_size ; @612
     .plane_dmg:  resd MAX_PLANES        ; @676: the crash wear of the saved planes, in record order (old saves read 0)

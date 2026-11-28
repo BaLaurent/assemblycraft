@@ -36,7 +36,7 @@ extern gun_reset, gun_step, gun_fire, gun_reload_start, gun_index, gun_automatic
 extern gatling_step, gatling_input, planes_hum
 extern fire_clear, fire_place, fire_step, fire_shift, fire_remove_box, fire_guest_step
 extern fx_clear, fx_step, fx_shift
-extern rpg_reset, rpg_load, rpg_save, rpg_on_death, rpg_on_block_mined, rpg_rank, rpg_stat
+extern rpg_reset, rpg_load, rpg_save, rpg_on_death, rpg_on_block_mined, rpg_rank, rpg_stat, rpg_tick
 extern rpg_recompute, rpg_stats, rpg_keystones, status_step, rpg_learn_rune, rpg_rune_banner, item_names, hud_banner
 extern combat_reset, combat_set_guard, combat_dodge, combat_melee, combat_heavy, combat_step, combat_heal
 extern combat_speed_mult, combat_crit_roll, combat_max_mana
@@ -384,11 +384,17 @@ game_load:
     mov     rdi, rbx
     call    game_player_load            ; the origin, the body, inventory, RPG record, survival stats and the bed;
     mov     r13d, eax                   ; eax 1: a dead player or an unusable position (respawn below)
-    ; header state that must be sane: the site count (the bed flag is game_player_load's)
+    ; header state that must be sane: the site count, the King's tier and the world flags (the bed flag
+    ; is game_player_load's)
     cmp     dword [rbx + WORLDHDR.site_count], MAX_SITESTATES
     jbe     .sites_ok
     mov     dword [rbx + WORLDHDR.site_count], 0
 .sites_ok:
+    cmp     byte [rbx + WORLDHDR.boss_tier], BOSS_TIER_MAX
+    jbe     .tier_ok
+    mov     byte [rbx + WORLDHDR.boss_tier], BOSS_TIER_MAX
+.tier_ok:
+    and     byte [rbx + WORLDHDR.world_flags], WF_PATH_PROFILE | WF_BOSS_ARMED | WF_ENDING_SEEN
     call    faction_validate            ; ... and the standings and champion bits
     mov     rdi, rbx
     call    mobs_load
@@ -2207,6 +2213,11 @@ game_frame:
     comiss  xmm0, [f_one]
     jb      .place
     ; broken: harvest, remove, wear the tool
+    cmp     dword [game_mode], MODE_SURVIVAL
+    jne     .no_count
+    add     dword [rpg_state + RPGSAVE.stat_blocks], 1  ; saturating run counter
+    sbb     dword [rpg_state + RPGSAVE.stat_blocks], 0
+.no_count:
     call    held_id
     mov     edi, r12d
     mov     esi, eax
@@ -2914,6 +2925,7 @@ sim_step:
     call    planes_hum
     mov     edi, [rsp + 40]
     call    combat_step
+    call    rpg_tick
     call    abilities_step
     call    spells_step
     call    dmgnum_step
