@@ -27,7 +27,7 @@ extern mobs_clear, inv, inv_sel, inv_close_screen, craft_size, surv, item_names
 extern inv_container, hand_render, drops_clear, arrows_clear, tnt_clear
 extern fire_clear, fx_clear, game_aim, game_heavy_s
 extern screen_trade, screen_dialog, screen_skills, screen_character
-extern screen_shrine, screen_leader, screen_event, screen_help
+extern screen_shrine, screen_leader, screen_event, screen_help, screen_ending, ending_step
 extern debug_poll, debug_frame
 extern rpg_begin, rpg_reset, combat_reset, dmgnum_clear, light_update
 extern boats_clear, planes_clear, plane_view_cam, plane_riding, plane_view
@@ -90,7 +90,7 @@ screens:
     dq screen_crafting, screen_death, 0, screen_furnace, screen_chest
     dq screen_trade, screen_dialog, screen_skills, screen_character
     dq screen_shrine, screen_leader, debug_frame, screen_mp_join, screen_mp_host, screen_chat, screen_event
-    dq screen_help
+    dq screen_help, screen_ending
 SCREEN_COUNT equ ($ - screens) / 8
 
 section .data
@@ -991,6 +991,15 @@ update_state:
 .open:
     call    app_goto
 .autosave:
+    movss   xmm0, [frame_dt]            ; the ending, a few seconds after the King's first fall
+    call    ending_step
+    test    eax, eax
+    jz      .no_ending
+    mov     edi, ST_ENDING
+    call    app_goto
+    call    save_world
+    jmp     .ret
+.no_ending:
     call    tick_autosave
     jmp     .ret
 

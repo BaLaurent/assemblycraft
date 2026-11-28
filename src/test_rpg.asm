@@ -6,6 +6,7 @@ default rel
 global test_rpg_levels_and_points, test_rpg_skill_spend_rules, test_rpg_stats_from_paths_and_ranks
 global test_rpg_save_load_validates, test_rpg_v3_bar_remap, test_rune_unlocks, test_quest_chain_progress_and_rewards, test_prepared_save_load
 global test_trade_exchanges_items, test_bounty_cycle, test_bounty_rune_every_fifth
+global test_boss_rematch, test_boss_challenge_refused, test_ending_arms_once
 global test_rpg_attributes_and_respec, test_rpg_keystones_and_caps
 global test_archetype_titles, test_marksman_path_and_dex, test_special_ammo_gating
 
@@ -29,6 +30,8 @@ extern rpg_on_mob_killed, rpg_on_block_mined, rpg_on_death, rpg_load, rpg_save
 extern quests_current, quests_progress, quests_accept, quests_can_complete, quests_complete
 extern quests_on_kill, quests_on_dungeon_cleared, quests_on_boss_killed
 extern bounty_roll, bounty_info, bounty_tab, worldgen_set_seed
+extern boss_challenge_can, boss_challenge, boss_level, structures_crypt_wakes, structures_boss_tier_up
+extern structures_boss_reward, ending_timer, net_role
 extern trade_offer, trade_can, trade_execute, trade_open, trade_count
 
 %define R_LEVEL   rpg_state + RPGSAVE.level
@@ -320,6 +323,7 @@ s_bounty_done: db "Bounty complete!", 0
 section .bss
 alignb 4
 fmt_buf:    resb 48
+t_crypt:    resb SITESTATE_size          ; a crypt's record for the wake predicate
 
 section .text
 
@@ -3290,6 +3294,100 @@ test_bounty_rune_every_fifth:
     cmp     eax, RUNE_FIRST + 5
     je      .fail
     EXPECT_D bounty_info + QUESTINFO.item_count, 1
+    TEST_END
+
+; the King's rematch: a crypt whose King was killed sleeps; once the chain is done a leader takes 50 coins
+; per tier: the tribute arms the crypts (they wake him again), and he comes 5 levels higher per tier; his
+; next fall is one tier more and spends the tribute
+test_boss_rematch:
+    TEST_BEGIN
+    USE_PATH ARCH_WARRIOR, 10
+    mov     byte [net_role], NET_ROLE_OFF
+    mov     byte [R_QUEST], NUM_QUESTS
+    mov     byte [world_header + WORLDHDR.boss_tier], 0
+    mov     byte [world_header + WORLDHDR.world_flags], 0
+    call    boss_level
+    mov     r12d, eax                   ; his level before any fall
+    mov     byte [world_header + WORLDHDR.boss_tier], 1
+    mov     byte [t_crypt + SITESTATE.flags], SS_CLEARED
+    lea     rdi, [t_crypt]
+    CALL0   structures_crypt_wakes, 0
+    CALL0   boss_challenge_can, 0       ; no coins
+    ADD     GOLD_COIN, 50
+    CALL0   boss_challenge, 1
+    HAVE    GOLD_COIN, 0
+    test    byte [world_header + WORLDHDR.world_flags], WF_BOSS_ARMED
+    jz      .fail
+    lea     rdi, [t_crypt]
+    CALL0   structures_crypt_wakes, 1
+    CALL0   boss_challenge_can, 0       ; paid already
+    add     r12d, 5
+    CALL0   boss_level, r12d
+    call    structures_boss_tier_up
+    EXPECT_B world_header + WORLDHDR.boss_tier, 2
+    test    byte [world_header + WORLDHDR.world_flags], WF_BOSS_ARMED
+    jnz     .fail
+    test    byte [world_header + WORLDHDR.world_flags], WF_ENDING_SEEN
+    jz      .fail
+    lea     rdi, [t_crypt]
+    CALL0   structures_crypt_wakes, 0
+    mov     word [world_header + WORLDHDR.boss_tier], 0
+    TEST_END
+
+; no tribute with 49 coins at tier 1, for a guest, before the King's first fall or before the chain is done:
+; nothing is taken and nothing is armed
+test_boss_challenge_refused:
+    TEST_BEGIN
+    USE_PATH ARCH_WARRIOR, 10
+    mov     byte [net_role], NET_ROLE_OFF
+    mov     byte [R_QUEST], NUM_QUESTS
+    mov     byte [world_header + WORLDHDR.boss_tier], 1
+    mov     byte [world_header + WORLDHDR.world_flags], 0
+    ADD     GOLD_COIN, 49
+    CALL0   boss_challenge_can, 0
+    CALL0   boss_challenge, 0
+    HAVE    GOLD_COIN, 49
+    ADD     GOLD_COIN, 1
+    CALL0   boss_challenge_can, 1
+    mov     byte [net_role], NET_ROLE_GUEST
+    CALL0   boss_challenge, 0
+    mov     byte [net_role], NET_ROLE_OFF
+    mov     byte [world_header + WORLDHDR.boss_tier], 0
+    CALL0   boss_challenge, 0
+    mov     byte [world_header + WORLDHDR.boss_tier], 1
+    mov     byte [R_QUEST], NUM_QUESTS - 1
+    CALL0   boss_challenge, 0
+    HAVE    GOLD_COIN, 50
+    EXPECT_B world_header + WORLDHDR.world_flags, 0
+    mov     word [world_header + WORLDHDR.boss_tier], 0
+    TEST_END
+
+; the King's first fall arms the ending, pays 3 shards and moves him a tier up; the second fall pays 4
+; shards (one more per tier) and arms nothing
+test_ending_arms_once:
+    TEST_BEGIN
+    USE_PATH ARCH_WARRIOR, 10
+    mov     byte [net_role], NET_ROLE_OFF
+    mov     word [world_header + WORLDHDR.boss_tier], 0
+    mov     dword [ending_timer], 0
+    mov     word [rpg_state + RPGSAVE.shards], 0
+    mov     edi, 20
+    call    structures_boss_reward
+    cmp     dword [ending_timer], 0
+    je      .fail
+    cmp     word [rpg_state + RPGSAVE.shards], 3
+    jne     .fail
+    EXPECT_B world_header + WORLDHDR.boss_tier, 1
+    test    byte [world_header + WORLDHDR.world_flags], WF_ENDING_SEEN
+    jz      .fail
+    mov     dword [ending_timer], 0
+    mov     edi, 20
+    call    structures_boss_reward
+    EXPECT_D ending_timer, 0
+    cmp     word [rpg_state + RPGSAVE.shards], 7
+    jne     .fail
+    EXPECT_B world_header + WORLDHDR.boss_tier, 2
+    mov     word [world_header + WORLDHDR.boss_tier], 0
     TEST_END
 
 ; ---- trades ----------------------------------------------------------------------------

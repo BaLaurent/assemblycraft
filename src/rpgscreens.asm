@@ -38,6 +38,7 @@ extern rpg_respec_cost, rpg_respec, rpg_ability_tile, rpg_path_tile
 extern rpg_web_node, rpg_reachable, web_edges, web_edge_count, rpg_title, rpg_archetype_name
 extern rpg_ability_learned, rpg_ability_info, rpg_bar_ability, rpg_bar_set
 extern quests_current, quests_progress, quests_accept, quests_can_complete, quests_complete
+extern boss_challenge_cost, boss_challenge_can, boss_challenge, world_header
 extern trade_offer, trade_can, trade_execute, trade_count, trade_title
 extern screen_faction, faction_names, faction_standing, faction_tier, faction_tier_color
 extern faction_rivals, faction_champion_defeated, faction_tribute, faction_wanted
@@ -172,6 +173,8 @@ s_quests:       db "Quests", 0
 s_complete:     db "Complete", 0
 s_respec:       db "Respec: ", 0
 s_coins_sfx:    db " coins", 0
+s_rematch:      db "Rematch: ", 0
+s_king_waits:   db "The King waits", 0
 s_leader_sfx:   db " Leader", 0
 s_shrine_sfx:   db " Shrine", 0
 s_standing:     db "Standing: ", 0
@@ -2532,7 +2535,9 @@ screen_trade:
 
 ; screen_dialog(): the current quest of the chain (rpg.asm's quest state) with Accept / Complete /
 ; Leave, on a page under the ribbon "Elder" (the village Elder, screen_faction 0) or "<Faction>
-; Leader": every faction leader gives the one quest chain of the world, and after it the bounties.
+; Leader": every faction leader gives the one quest chain of the world, and after it the bounties. Once the
+; King has fallen a second row offers his rematch for a tribute ("Rematch: <cost> coins", or "The King waits"
+; while it is paid).
 ; Locals: [rsp] quest accepted, [rsp+4] progress
 screen_dialog:
     ENTER_FRAME 24
@@ -2601,6 +2606,36 @@ screen_dialog:
     mov     r8d, 1
     call    ui_text_ink
 .buttons:
+    ; after the chain, once the King has fallen: his rematch for a tribute, on a second row
+    cmp     byte [rpg_state + RPGSAVE.quest], NUM_QUESTS
+    jb      .first_row
+    cmp     byte [world_header + WORLDHDR.boss_tier], 0
+    je      .first_row
+    lea     r15, [row_buf]
+    test    byte [world_header + WORLDHDR.world_flags], WF_BOSS_ARMED
+    jnz     .waits
+    APPZ    s_rematch                   ; "Rematch: <cost> coins"
+    call    boss_challenge_cost
+    APPN    eax
+    APPZ    s_coins_sfx
+    mov     byte [r15], 0
+    call    boss_challenge_can
+    mov     r8d, eax
+    jmp     .rematch
+.waits:
+    APPZ    s_king_waits                ; the tribute is paid: "The King waits"
+    mov     byte [r15], 0
+    xor     r8d, r8d
+.rematch:
+    lea     rdi, [row_buf]
+    lea     esi, [r12 + 134]
+    lea     edx, [r13 + 116]
+    mov     ecx, 118
+    call    ui_button
+    test    eax, eax
+    jz      .first_row
+    call    boss_challenge
+.first_row:
     cmp     dword [rsp], 0
     je      .offer
     call    quests_can_complete

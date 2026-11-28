@@ -16,13 +16,14 @@ global quests_current, quests_progress, quests_accept, quests_can_complete, ques
 global bounty_roll, bounty_info, bounty_tab
 global quests_pay, quests_advance, quests_reward, quests_settle, quests_bump, quests_refund
 global quests_on_kill, quests_on_dungeon_cleared, quests_on_boss_killed
+global boss_challenge_cost, boss_challenge_can, boss_challenge
 global trade_offer, trade_can, trade_execute, trade_open
 global trade_cur, trade_count, trade_title
 
 extern rpg_state, rpg_add_xp, rpg_give_item, hash32
 extern inv_count, inv_remove_one, inv_add_dmg, drops_spawn, player, audio_play, hud_banner
 extern item_gear, gear_roll, gear_tier_for_level
-extern net_role, net_out, net_quest_sync_out, net_give_out
+extern net_role, net_out, net_quest_sync_out, net_give_out, world_header
 
 section .rodata.str progbits alloc noexec nowrite align=1
 
@@ -30,8 +31,10 @@ section .rodata
 align 4
 f_vol_full: dd 1.0
 f_vol_coin: dd 0.7
+f_vol_roar: dd 0.6
 f_drop_y:   dd 0.5                     ; a piece that does not fit falls this far above the feet
 s_done:     db "Quest complete!", 0
+s_challenge: db "The King answers your challenge", 0
 s_bounty_done: db "Bounty complete!", 0
 drop_only:  db 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 ; runes no grimoire node teaches (rune order)
 %define DROP_ONLY_N  11
@@ -471,6 +474,67 @@ quests_settle:
     add     rsp, 8
     pop     rbx
     pop     rbp
+    ret
+
+; ---- the King's rematch --------------------------------------------------------------------------
+
+; boss_challenge_cost() -> eax the coins a leader asks to call the Fallen King back: 50 per tier. Leaf.
+boss_challenge_cost:
+    movzx   eax, byte [world_header + WORLDHDR.boss_tier]
+    imul    eax, eax, 50
+    ret
+
+; boss_challenge_can() -> eax 1 when the tribute can be paid: the chain is done, the King has fallen at least
+; once, his tribute is not paid yet, this is not a guest (the host's world decides) and the pack holds the coins
+boss_challenge_can:
+    sub     rsp, 8
+    xor     eax, eax
+    cmp     byte [rpg_state + RPGSAVE.quest], NUM_QUESTS
+    jb      .ret
+    cmp     byte [world_header + WORLDHDR.boss_tier], 1
+    jb      .ret
+    test    byte [world_header + WORLDHDR.world_flags], WF_BOSS_ARMED
+    jnz     .ret
+    cmp     byte [net_role], NET_ROLE_GUEST
+    je      .ret
+    mov     edi, GOLD_COIN
+    call    inv_count
+    mov     ecx, eax
+    call    boss_challenge_cost
+    cmp     ecx, eax
+    setae   al
+    movzx   eax, al
+.ret:
+    add     rsp, 8
+    ret
+
+; boss_challenge() -> eax 1 when the tribute was paid: the coins go, the crypts wake the King again
+; (WF_BOSS_ARMED), a roar and a banner; a host tells the guests (QUEST_SYNC). 0, nothing changed, when it
+; cannot be paid (boss_challenge_can).
+; ebx = coins left to take
+boss_challenge:
+    push    rbx
+    call    boss_challenge_can
+    test    eax, eax
+    jz      .ret
+    call    boss_challenge_cost
+    mov     ebx, eax
+.pay:
+    mov     edi, GOLD_COIN
+    call    inv_remove_one
+    dec     ebx
+    jnz     .pay
+    or      byte [world_header + WORLDHDR.world_flags], WF_BOSS_ARMED
+    mov     edi, SND_BOSS_ROAR
+    movss   xmm0, [f_vol_roar]
+    call    audio_play
+    lea     rdi, [s_challenge]
+    mov     esi, RGBA(255, 80, 60, 255)
+    call    hud_banner
+    call    net_quest_sync_out          ; (only the host sends)
+    mov     eax, 1
+.ret:
+    pop     rbx
     ret
 
 ; quest_send(edi arg, esi type) -> eax 1 when queued: a one-byte reliable message (net_out: the host's go to every guest, a

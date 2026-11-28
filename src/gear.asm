@@ -20,7 +20,7 @@ extern item_gear, item_legendary, item_names, item_attack, item_armor_points
 extern item_durability, item_tool, gun_index
 extern inv, inv_sel
 extern rng_next, rpg_stats, rpg_archetype, rpg_format_stat
-extern drops_spawn, audio_play_at
+extern drops_spawn, audio_play_at, world_header
 extern str_append, i32_to_str
 
 %define NUM_AFFIXES 44
@@ -1134,7 +1134,16 @@ gear_drop_from_mob:
     KEEP_LOUDEST
     dec     r15d
     jnz     .boss_loot
-    mov     edi, 25
+    mov     edi, 25                     ; a jewel: 25 %, for the King 15 more per tier (at most 100)
+    cmp     dword [rbx + MOB.type], MOB_BOSS
+    jne     .jewel
+    movzx   eax, byte [world_header + WORLDHDR.boss_tier]
+    imul    eax, eax, 15
+    add     edi, eax
+    mov     eax, 100
+    cmp     edi, eax
+    cmova   edi, eax
+.jewel:
     call    percent
     test    eax, eax
     jz      .sound

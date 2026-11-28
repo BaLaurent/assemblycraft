@@ -17,7 +17,8 @@ global sites, site_count
 global region_plan, camp_plan, structures_stamp, structures_fill_chest, structures_refresh
 global structures_reset, structures_step, structures_nearest, structures_mark_freed
 global structures_on_mob_killed, structures_on_boss_killed, structures_shift, site_state
-global structures_dungeon_reward, structures_boss_reward
+global structures_dungeon_reward, structures_boss_reward, structures_boss_tier_up, structures_crypt_wakes
+global boss_level
 global roads_edges, roads_in_rect, roads_prepare, road_mark, road_mask, camp_main, patrol_point, patrol_consider
 global camp_clearing, camp_homes
 global home_scan_reset, home_scan_step, home_scan_result
@@ -31,7 +32,7 @@ extern rng_next, floor_i, block_flags
 extern game_mode, game_time, settings, player
 extern rpg_state, rpg_level, rpg_add_xp, quests_on_dungeon_cleared
 extern hud_banner, audio_play
-extern mob_spawn_level, nm_centre, net_role, net_event_out
+extern mob_spawn_level, nm_centre, net_role, net_event_out, net_quest_sync_out, ending_arm
 
 %define OP_SHELL     255                ; box id: stone or mossy brick picked by the cell's hash
 %define OP_IFAIR     1                  ; box flag: only replace AIR
@@ -152,6 +153,7 @@ align 16
 c_absmask: dd 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF
 
 s_awakens: db "The Fallen King awakens!", 0
+s_rises:   db "The Fallen King rises again!", 0
 s_cleared: db "Dungeon cleared!", 0
 s_victory: db "Victory! The Fallen King is no more.", 0
 
@@ -3568,6 +3570,8 @@ spawn_level:
     cmp     eax, ecx
     cmovl   eax, ecx
     ret
+; boss_level() -> eax the Fallen King's level: 3 over the player's (at least 20), 5 more per tier
+; (WORLDHDR.boss_tier: one per time he was killed)
 boss_level:
     sub     rsp, 8
     call    spawn_level
@@ -3576,6 +3580,9 @@ boss_level:
     mov     ecx, 20
     cmp     eax, ecx
     cmovl   eax, ecx
+    movzx   ecx, byte [world_header + WORLDHDR.boss_tier]
+    lea     ecx, [rcx + rcx*4]
+    add     eax, ecx
     ret
 elite_level:
     sub     rsp, 8
@@ -3721,7 +3728,8 @@ dungeon_spawn:
     ret
 
 ; wake_boss(rdi SITE*, rsi SITESTATE*): the Fallen King wakes in the crypt: a boss at the middle
-; of the hall with MOB.origin = the crypt's record index + 1, at least level 20, a roar and a banner
+; of the hall with MOB.origin = the crypt's record index + 1, at boss_level, a roar and a banner
+; ("rises again" once he has fallen before)
 wake_boss:
     push    rbp
     mov     rbp, rsp
@@ -3754,6 +3762,9 @@ wake_boss:
     movss   xmm0, [c_one]
     call    audio_play
     lea     rdi, [s_awakens]
+    lea     rax, [s_rises]
+    cmp     byte [world_header + WORLDHDR.boss_tier], 0
+    cmovne  rdi, rax
     mov     esi, RGBA(255, 80, 60, 255)
     call    hud_banner
 .ret:
@@ -3890,8 +3901,12 @@ structures_near:
     call    site_state
     test    rax, rax
     jz      .next
-    test    byte [rax + SITESTATE.flags], SS_CLEARED
-    jnz     .next                       ; the Fallen King is dead
+    mov     rdi, rax
+    call    structures_crypt_wakes
+    test    eax, eax
+    jz      .next                       ; the Fallen King is dead and no tribute was paid
+    mov     rdi, rbx
+    call    site_state
     mov     rdi, rbx
     mov     rsi, rax
     call    wake_boss
@@ -3981,7 +3996,9 @@ structures_dungeon_reward:
     ret
 
 ; structures_boss_reward(edi level): a player's share of the Fallen King's fall: 500 XP + 25 per level of the
-; boss (edi) and the victory banner. Offline it is called directly, a host sends EV_BOSS_KILLED with the level.
+; boss (edi), the victory banner and 3 shards plus one per tier; the first time in the world the ending screen
+; is armed (ending_arm). Offline it is called directly, a host sends EV_BOSS_KILLED with the level. Then, not on
+; a guest (the host's QUEST_SYNC brings it), the King goes up a tier (structures_boss_tier_up).
 structures_boss_reward:
     sub     rsp, 8
     imul    edi, edi, 25
@@ -3990,7 +4007,46 @@ structures_boss_reward:
     lea     rdi, [s_victory]
     mov     esi, RGBA(255, 215, 60, 255)
     call    hud_banner
+    movzx   eax, byte [world_header + WORLDHDR.boss_tier]
+    add     eax, 3
+    add     [rpg_state + RPGSAVE.shards], ax    ; saturating
+    jnc     .shards_ok
+    mov     word [rpg_state + RPGSAVE.shards], 0xFFFF
+.shards_ok:
+    test    byte [world_header + WORLDHDR.world_flags], WF_ENDING_SEEN
+    jnz     .tier
+    call    ending_arm
+.tier:
+    cmp     byte [net_role], NET_ROLE_GUEST
+    je      .ret
+    call    structures_boss_tier_up
+.ret:
     add     rsp, 8
+    ret
+
+; structures_boss_tier_up(): the King fell: one tier more (at most BOSS_TIER_MAX), his tribute is spent
+; (WF_BOSS_ARMED clears) and the ending was seen; a host tells the guests (QUEST_SYNC)
+structures_boss_tier_up:
+    movzx   eax, byte [world_header + WORLDHDR.boss_tier]
+    inc     eax
+    mov     ecx, BOSS_TIER_MAX
+    cmp     eax, ecx
+    cmova   eax, ecx
+    mov     [world_header + WORLDHDR.boss_tier], al
+    and     byte [world_header + WORLDHDR.world_flags], ~WF_BOSS_ARMED
+    or      byte [world_header + WORLDHDR.world_flags], WF_ENDING_SEEN
+    jmp     net_quest_sync_out          ; (only the host sends)
+
+; structures_crypt_wakes(rdi SITESTATE*) -> eax 1 when the crypt of that record wakes the King: he was never
+; killed there (no SS_CLEARED), or his tribute is paid (WF_BOSS_ARMED). Leaf.
+structures_crypt_wakes:
+    mov     eax, 1
+    test    byte [rdi + SITESTATE.flags], SS_CLEARED
+    jz      .ret
+    test    byte [world_header + WORLDHDR.world_flags], WF_BOSS_ARMED
+    jnz     .ret
+    xor     eax, eax
+.ret:
     ret
 
 ; structures_on_boss_killed(edi origin): the Fallen King of the crypt with that record index + 1

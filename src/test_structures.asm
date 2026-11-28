@@ -2342,6 +2342,7 @@ test_crypt_spawns_boss_once:
     call    zero_sites
     call    structures_reset
     call    rpg_reset
+    mov     word [world_header + WORLDHDR.boss_tier], 0 ; never killed, no tribute (boss_tier, world_flags)
     mov     dword [game_mode], MODE_SURVIVAL
     mov     dword [settings + SETTINGS.difficulty], DIFF_NORMAL
     lea     rdi, [sites]                ; a crypt (floor 40) and a dungeon (floor 40) in the cache
