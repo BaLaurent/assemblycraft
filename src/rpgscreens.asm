@@ -169,6 +169,7 @@ s_farewell:     db "Farewell", 0
 s_progress:     db "Progress: ", 0
 s_accept:       db "Accept", 0
 s_leave:        db "Leave", 0
+s_quests:       db "Quests", 0
 s_complete:     db "Complete", 0
 s_respec:       db "Respec: ", 0
 s_coins_sfx:    db " coins", 0
@@ -2531,16 +2532,28 @@ screen_trade:
 ; ---- elder -----------------------------------------------------------------------------------------
 
 ; screen_dialog(): the current quest of the chain (rpg.asm's quest state) with Accept / Complete /
-; Leave, on a page under the ribbon "Elder"; when the chain is finished a farewell.
+; Leave, on a page under the ribbon "Elder" (the village Elder, screen_faction 0) or "<Faction>
+; Leader": every faction leader gives the one quest chain of the world; when the chain is finished a
+; farewell.
 ; Locals: [rsp] quest accepted, [rsp+4] progress
 screen_dialog:
     ENTER_FRAME 24
     call    close_check
     test    eax, eax
     jnz     .ret
+    lea     rdx, [s_elder]
+    mov     eax, [screen_faction]
+    test    eax, eax
+    jz      .ribbon
+    lea     r15, [hdr_buf]              ; "<Faction> Leader"
+    lea     rcx, [faction_names]
+    APPP    [rcx + rax*8]
+    APPZ    s_leader_sfx
+    mov     byte [r15], 0
+    lea     rdx, [hdr_buf]
+.ribbon:
     mov     edi, DL_W
     mov     esi, DL_H
-    lea     rdx, [s_elder]
     call    panel_begin
     mov     r12d, [s_px]
     mov     r13d, [s_py]
@@ -2673,8 +2686,7 @@ draw_standing:
 
 ; screen_leader(): ST_LEADER, what the leader of screen_faction says: "<Faction> Leader", the
 ; standing in its tier colour, a greeting by tier (a tier under Neutral reads as Neutral), the
-; rivals and the champion (fallen or not), and Leave. Informational: leader quests and rewards
-; belong to the faction arcs.
+; rivals and the champion (fallen or not), and Quests (the dialog of the quest chain) / Leave.
 ; r12d, r13d = panel origin, r14d = faction, ebx = rivals still to name (a bit per faction),
 ; r15 = write cursor. Frame: [rsp] where the first rival's name starts, [rsp+8] the rival being
 ; named
@@ -2754,7 +2766,14 @@ screen_leader:
     mov     ecx, C_INK
     mov     r8d, 1
     call    ui_text_ink
-    BTN     s_leave, r12, (DL_W - 100) / 2, r13, 118, 100
+    BTN     s_quests, r12, 8, r13, 118, 118
+    test    eax, eax
+    jz      .leave
+    mov     edi, ST_DIALOG              ; game_open_npc stays: the dialog closes with the leader
+    call    app_goto
+    jmp     .ret
+.leave:
+    BTN     s_leave, r12, 134, r13, 118, 118
     test    eax, eax
     jz      .ret
     mov     edi, ST_PLAYING

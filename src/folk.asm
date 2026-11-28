@@ -2000,13 +2000,11 @@ folk_interact:
     call    faction_standing
     test    eax, eax
     js      .leader_no
-    test    r12d, r12d
-    jnz     .leader_screen
-    mov     eax, ST_DIALOG
-    jmp     .ret
-.leader_screen:
-    mov     [screen_faction], r12d
+    mov     [screen_faction], r12d      ; the dialog's ribbon and the leader page read it
     mov     eax, ST_LEADER
+    test    r12d, r12d
+    jnz     .ret
+    mov     eax, ST_DIALOG              ; the village Elder speaks of the quests at once
     jmp     .ret
 .leader_no:
     lea     rdi, [rsp]
