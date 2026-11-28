@@ -4,8 +4,9 @@
 ; module only reads the world (and, for the tent, edits it with world_set so a session replicates it).
 ; Coordinates: BODY*, cell arguments and the hop/ground cells are LOCAL (absolute - world_origin); the
 ; tent record, the route and road ends and the site centres are ABSOLUTE.
-; The tent record keeps up to 64 placed blocks (x, y, z, id) so evs_remove_tent can take back exactly
-; the cells that still hold what was placed. Main thread only (world_set, camp_main).
+; The tent record keeps up to 64 placed blocks (x, y, z, id, and the id of the cell before) so
+; evs_remove_tent can take back exactly the cells that still hold what was placed. Main thread only
+; (world_set, camp_main).
 %include "common.inc"
 default rel
 
@@ -34,7 +35,7 @@ tent_posts_torch: db  3, -3, -3,  3
 section .bss
 alignb 4
 tent_n:         resd 1                      ; blocks recorded
-tent_rec:       resd TENT_MAX * 4           ; x, y, z (absolute), id
+tent_rec:       resd TENT_MAX * 5           ; x, y, z (absolute), id, the id the cell held before
 
 section .text
 
@@ -242,7 +243,7 @@ evs_clear_of_sites:
     xor     eax, eax
     ret
 
-; evs_find_camp_site(rdi BODY*, rsi out dd[3]) -> eax 1 and out = local cx, H, cz, or 0. Up to 24 tries,
+; evs_find_camp_site(rdi BODY*, rsi out dd[3]) -> eax 1 and out = local cx, H, cz, or 0. Up to 64 tries,
 ; each a random bearing and a distance of 32 .. 56 blocks from the body; a try holds when no cached village
 ; or camp is within 64 blocks and the 9 x 9 cells round it have ground whose span is at most 1 (evs_flat);
 ; H is the highest of that ground.
@@ -256,7 +257,7 @@ evs_find_camp_site:
     sub     rsp, 32
     mov     rbx, rdi
     mov     r12, rsi
-    mov     r13d, 24
+    mov     r13d, 64
 .try:
     call    rng_next
     xor     edx, edx
@@ -328,6 +329,7 @@ evs_put:
     cmp     dword [tent_n], TENT_MAX
     jae     .no
     call    world_get                   ; (edi, esi, edx still the cell)
+    mov     ebx, eax                    ; the block that was there: it comes back with the tent
     test    eax, eax
     jz      .free
     cmp     eax, TALL_GRASS
@@ -346,7 +348,7 @@ evs_put:
     cmp     eax, r15d
     jne     .no
     mov     eax, [tent_n]
-    shl     eax, 4
+    imul    eax, eax, 20
     lea     rcx, [tent_rec]
     add     rcx, rax
     mov     eax, r12d
@@ -357,6 +359,7 @@ evs_put:
     add     eax, [world_origin_z]
     mov     [rcx + 8], eax
     mov     [rcx + 12], r15d
+    mov     [rcx + 16], ebx
     inc     dword [tent_n]
     mov     eax, 1
     jmp     .out
@@ -534,8 +537,9 @@ evs_build_tent:
     pop     rbx
     ret
 
-; evs_remove_tent() -> eax the blocks removed: every recorded cell that still holds the recorded id
-; becomes AIR (a cell changed since stays as it is); then the record is forgotten
+; evs_remove_tent() -> eax the blocks removed: every recorded cell that still holds the recorded id gets
+; back the block it held before (AIR, or the TALL_GRASS or SNOW_LAYER the post stood in); then the record
+; is forgotten (a cell changed since stays as it is)
 evs_remove_tent:
     push    rbx
     push    r12
@@ -546,7 +550,7 @@ evs_remove_tent:
     cmp     ebx, [tent_n]
     jae     .done
     mov     eax, ebx
-    shl     eax, 4
+    imul    eax, eax, 20
     lea     r13, [tent_rec]
     add     r13, rax
     mov     edi, [r13]
@@ -557,7 +561,7 @@ evs_remove_tent:
     call    world_get
     cmp     eax, [r13 + 12]
     jne     .next
-    xor     ecx, ecx                    ; (edi, esi, edx survive world_get)
+    mov     ecx, [r13 + 16]             ; (edi, esi, edx survive world_get)
     call    world_set
     inc     r12d
 .next:

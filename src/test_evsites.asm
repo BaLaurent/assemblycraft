@@ -6,6 +6,7 @@ default rel
 
 global test_evsites_camp_site, test_evsites_route, test_evsites_site_of, test_evsites_hop
 global test_evsites_road_from
+global test_evsites_tent_restore, test_evsites_camp_tries, test_events_road_accept
 
 extern evs_ground, evs_find_camp_site, evs_build_tent, evs_remove_tent, evs_forget_tent
 extern evs_tent_placed, evs_find_route, evs_road_from, evs_site_of, evs_hop_cell
@@ -13,6 +14,8 @@ extern world_clear, world_get, world_set, world_set_raw, world_origin_x, world_o
 extern worldgen_set_seed, gen_seed, gen_height, roads_edges
 extern sites, site_count, structures_reset, structures_step
 extern mobs, mobs_clear, player, world_header
+extern world_column_claim, drops_clear, rng_seed, rng_next, rpg_reset, banner_text
+extern events_reset, events_accept, events_step, events_finish, ev_hud, folk_spawn, faction_reset
 
 %define PX 100                          ; the test player's cell (the arena is cells -16 .. 271)
 %define PLAT_LO 30                      ; the plateau: x, z in 30 .. 170
@@ -33,13 +36,16 @@ k_mone:     dd -1.0
 k_zero:     dd 0.0
 k_160:      dd 160.0
 k_240:      dd 240.0
+k_half:     dd 0.5
+k_0_1:      dd 0.1
+k_16:       dd 16.0
 
 section .bss
 alignb 4
 t_out:      resd 4
 t_save:     resd 8                      ; player x, y, z; site_count; gen_seed
 t_sites:    resb SITE_size * 2          ; the cached sites a test replaces
-t_found:    resd 4                      ; the road a test found: ax, az, bx, bz
+t_found:    resd 5                      ; the road a test found: ax, az, bx, bz, the faction of A
 t_buf:      resd 6 * 12                 ; ROADEDGE records of one super-region
 
 section .text
@@ -486,6 +492,114 @@ test_evsites_camp_site:
 .done:
     mov     ebx, eax
     call    evs_forget_tent
+    RESTORE_STATE
+    call    world_clear
+    mov     eax, ebx
+    add     rsp, 8
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; ---- test_evsites_tent_restore ---------------------------------------------------------------------
+; The posts of a tent that stand in a SNOW_LAYER or a TALL_GRASS cell give it back when the tent goes (they
+; left AIR, a bare square where the snow was): on a flat plateau a snow layer lies under one corner post of the
+; leader's canopy and tall grass under another; built (50 blocks) those cells hold FENCE, removed (50 again)
+; they hold what they held, and the cell above the snow, which held AIR, is AIR again.
+test_evsites_tent_restore:
+    BEGIN
+    SAVE_STATE
+    call    world_clear
+    mov     dword [site_count], 0
+    mov     edi, 0
+    call    fill_plateau
+    call    evs_forget_tent
+    RAW     96, 11, 96, SNOW_LAYER      ; the post (-4, -4) of a camp at (100, 100) ...
+    RAW     100, 11, 96, TALL_GRASS     ; ... and the post (0, -4)
+    mov     edi, 100
+    mov     esi, 10
+    mov     edx, 100
+    mov     ecx, FAC_BANDITS
+    call    evs_build_tent
+    cmp     eax, 50
+    jne     .fail
+    GET     96, 11, 96
+    cmp     eax, FENCE
+    jne     .fail                       ; the post stands where the snow was
+    GET     100, 11, 96
+    cmp     eax, FENCE
+    jne     .fail
+    call    evs_remove_tent
+    cmp     eax, 50
+    jne     .fail
+    GET     96, 11, 96
+    cmp     eax, SNOW_LAYER
+    jne     .fail                       ; the snow is back ...
+    GET     100, 11, 96
+    cmp     eax, TALL_GRASS
+    jne     .fail                       ; ... and the grass
+    GET     96, 12, 96
+    test    eax, eax
+    jnz     .fail                       ; the cell above the snow held AIR
+    xor     eax, eax
+    jmp     .done
+.fail:
+    mov     eax, 1
+.done:
+    mov     ebx, eax
+    call    evs_forget_tent
+    RESTORE_STATE
+    call    world_clear
+    mov     eax, ebx
+    add     rsp, 8
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; ---- test_evsites_camp_tries -----------------------------------------------------------------------
+; A search that finds no site makes 64 tries (24 failed too often in a dense forest): over a plateau with a ground
+; span of 2, where no 9 x 9 is flat, evs_find_camp_site draws two random numbers a try, so afterwards the generator
+; stands where 128 draws from the same seed leave it.
+test_evsites_camp_tries:
+    BEGIN
+    SAVE_STATE
+    call    world_clear
+    mov     dword [site_count], 0
+    PLAYER_AT
+    mov     edi, 1
+    call    fill_plateau
+    mov     edi, 1234
+    call    rng_seed
+    lea     rdi, [player]
+    lea     rsi, [t_out]
+    call    evs_find_camp_site
+    test    eax, eax
+    jnz     .fail                       ; no flat ground: no site
+    call    rng_next
+    mov     r12d, eax                   ; the draw after the search
+    mov     edi, 1234
+    call    rng_seed
+    mov     ebx, 128
+.draw:
+    call    rng_next
+    dec     ebx
+    jnz     .draw
+    call    rng_next
+    cmp     eax, r12d
+    jne     .fail
+    xor     eax, eax
+    jmp     .done
+.fail:
+    mov     eax, 1
+.done:
+    mov     ebx, eax
     RESTORE_STATE
     call    world_clear
     mov     eax, ebx
@@ -955,16 +1069,13 @@ test_evsites_hop:
     pop     rbp
     ret
 
-; ---- test_evsites_road_from ------------------------------------------------------------------------
-; With seed 42 the first super-region of (0 .. 3)^2 whose first road is 64 .. 900 blocks long: from its
-; A end evs_road_from gives its B end and from B its A end (the first road in order); a cell next to a
-; camp's centre gives none and leaves out alone.
+; find_road() -> eax 1 when seed 42 has a super-region in (0 .. 3)^2 (rows of constant sz) whose first road is
+; 64 .. 900 blocks long: t_found = the first such road's A end (ax, az), B end (bx, bz) and the faction of A
 ; r12d = sx, r13d = sz
-test_evsites_road_from:
-    BEGIN
-    SAVE_STATE
-    mov     edi, 42
-    call    worldgen_set_seed
+find_road:
+    push    r12
+    push    r13
+    sub     rsp, 8
     xor     r13d, r13d
 .sz:
     xor     r12d, r12d
@@ -993,7 +1104,8 @@ test_evsites_road_from:
     inc     r13d
     cmp     r13d, 3
     jle     .sz
-    jmp     .fail                       ; no such road in 16 super-regions
+    xor     eax, eax                    ; no such road in 16 super-regions
+    jmp     .out
 .found:
     mov     eax, [t_buf + ROADEDGE.ax]
     mov     [t_found], eax
@@ -1003,6 +1115,27 @@ test_evsites_road_from:
     mov     [t_found + 8], eax
     mov     eax, [t_buf + ROADEDGE.bz]
     mov     [t_found + 12], eax
+    mov     eax, [t_buf + ROADEDGE.faction]
+    mov     [t_found + 16], eax
+    mov     eax, 1
+.out:
+    add     rsp, 8
+    pop     r13
+    pop     r12
+    ret
+
+; ---- test_evsites_road_from ------------------------------------------------------------------------
+; With seed 42 the first super-region of (0 .. 3)^2 whose first road is 64 .. 900 blocks long: from its
+; A end evs_road_from gives its B end and from B its A end (the first road in order); a cell next to a
+; camp's centre gives none and leaves out alone.
+test_evsites_road_from:
+    BEGIN
+    SAVE_STATE
+    mov     edi, 42
+    call    worldgen_set_seed
+    call    find_road
+    test    eax, eax
+    jz      .fail
     mov     edi, [t_found]
     mov     esi, [t_found + 4]
     lea     rdx, [t_out]
@@ -1059,4 +1192,264 @@ test_evsites_road_from:
     pop     r12
     pop     rbx
     pop     rbp
+    ret
+
+; ---- test_events_road_accept ------------------------------------------------------------------------
+; A camp's trader asks for a road caravan (EVK_ROAD): at the A camp of seed 42's first road of 64 .. 900 blocks
+; (find_road) a trader of that camp's faction with FF_HELP, at the camp's centre + (5, -6), accepts (events_accept):
+; the event is a road caravan in its countdown, the trader's offer is gone, the merchant stands on the road 16 blocks
+; from the camp's centre, within 0.1 of the line to the road's other end, with two guards carrying its key; winning
+; the event pays 50 standing. The world origin is moved onto the camp; the floor is a patch of stone round it.
+; rbx = the camp's local x, r12d, r13d = the origin x, z, r14d = the camp's local z, r15d = the faction, [rsp] = the trader
+test_events_road_accept:
+    BEGIN
+    SAVE_STATE
+    mov     edi, 42
+    call    worldgen_set_seed
+    call    find_road
+    test    eax, eax
+    jz      .fail
+    mov     r15d, [t_found + 16]        ; the faction of its A camp: its trader's
+    lea     eax, [r15 - 1]
+    cmp     eax, 3
+    ja      .fail                       ; (a camp's, not a village's)
+    call    world_clear
+    call    mobs_clear
+    call    drops_clear
+    call    faction_reset
+    call    events_reset
+    mov     eax, [t_found]
+    sub     eax, 120
+    and     eax, -16
+    mov     r12d, eax                   ; the origin: a multiple of 16 that puts the camp at local 120 .. 135
+    mov     [world_origin_x], eax
+    mov     eax, [t_found + 4]
+    sub     eax, 120
+    and     eax, -16
+    mov     r13d, eax
+    mov     [world_origin_z], eax
+    mov     ebx, [t_found]
+    sub     ebx, r12d                   ; the camp's centre, local
+    mov     r14d, [t_found + 4]
+    sub     r14d, r13d
+    lea     edi, [rbx - 30]
+    lea     esi, [r14 - 30]
+    lea     edx, [rbx + 30]
+    lea     ecx, [r14 + 30]
+    call    floor_cells
+    lea     rcx, [world_header + WORLDHDR.standing]
+    mov     word [rcx + r15 * 2], 0     ; neutral: a trader deals with it
+    mov     edi, r15d                   ; the trader stands at slot (5, -6) of the camp
+    mov     esi, ROLE_TRADER
+    xor     edx, edx
+    cvtsi2ss xmm0, ebx
+    addss   xmm0, [k_5_5]
+    movss   xmm1, [k_11]
+    cvtsi2ss xmm2, r14d
+    subss   xmm2, [k_5_5]
+    call    folk_spawn
+    test    eax, eax
+    js      .fail
+    mov     [rsp], eax
+    mov     edi, eax
+    call    mob_ptr
+    or      byte [rax + MOB.fflags], FF_HELP
+    mov     edi, [rsp]
+    call    events_accept
+    cmp     eax, 1
+    jne     .fail
+    call    events_step                 ; the HUD shows it
+    cmp     byte [ev_hud + EVHUD.kind], EVK_ROAD
+    jne     .fail
+    cmp     byte [ev_hud + EVHUD.state], EVS_COUNTDOWN
+    jne     .fail
+    mov     edi, [rsp]
+    call    mob_ptr
+    test    byte [rax + MOB.fflags], FF_HELP
+    jnz     .fail                       ; its offer is taken
+    movzx   edi, byte [ev_hud + EVHUD.protect]
+    cmp     edi, MAX_MOBS
+    jae     .fail
+    call    mob_ptr
+    mov     rsi, rax                    ; the merchant
+    cmp     dword [rsi + MOB.type], MOB_FOLK
+    jne     .fail
+    cmp     byte [rsi + MOB.role], ROLE_CARAVAN
+    jne     .fail
+    movzx   eax, byte [rsi + MOB.faction]
+    cmp     eax, r15d
+    jne     .fail
+    test    byte [rsi + MOB.fflags], FF_HALT
+    jz      .fail                       ; waiting for the countdown
+    mov     eax, [t_found + 8]          ; d = the road's vector, len its length
+    sub     eax, [t_found]
+    cvtsi2ss xmm0, eax
+    mov     eax, [t_found + 12]
+    sub     eax, [t_found + 4]
+    cvtsi2ss xmm1, eax
+    movaps  xmm2, xmm0
+    mulss   xmm2, xmm2
+    movaps  xmm3, xmm1
+    mulss   xmm3, xmm3
+    addss   xmm2, xmm3
+    sqrtss  xmm2, xmm2
+    cvtsi2ss xmm3, ebx
+    addss   xmm3, [k_half]
+    movss   xmm4, [rsi + BODY.x]
+    subss   xmm4, xmm3                  ; m = the merchant from the camp's centre
+    cvtsi2ss xmm3, r14d
+    addss   xmm3, [k_half]
+    movss   xmm5, [rsi + BODY.z]
+    subss   xmm5, xmm3
+    movaps  xmm6, xmm0
+    mulss   xmm6, xmm5
+    movaps  xmm7, xmm1
+    mulss   xmm7, xmm4
+    subss   xmm6, xmm7                  ; d x m: len times the distance from the line
+    mulss   xmm0, xmm4
+    mulss   xmm1, xmm5
+    addss   xmm0, xmm1                  ; d . m: len times the distance along it
+    movss   xmm3, [k_0_1]
+    mulss   xmm3, xmm2                  ; a tenth of a block, times len
+    xorps   xmm4, xmm4
+    subss   xmm4, xmm6
+    maxss   xmm6, xmm4
+    ucomiss xmm6, xmm3
+    jae     .fail                       ; on the road
+    movss   xmm4, [k_16]
+    mulss   xmm4, xmm2
+    subss   xmm0, xmm4
+    xorps   xmm4, xmm4
+    subss   xmm4, xmm0
+    maxss   xmm0, xmm4
+    ucomiss xmm0, xmm3
+    jae     .fail                       ; 16 blocks from the camp's centre
+    mov     edi, [rsi + MOB.patrol]     ; the merchant's key: two guards carry it
+    test    edi, edi
+    jz      .fail
+    call    count_guards
+    cmp     eax, 2
+    jne     .fail
+    mov     edi, 1
+    call    events_finish               ; won: the road caravan pays 50
+    cmp     eax, 1
+    jne     .fail
+    lea     rcx, [world_header + WORLDHDR.standing]
+    movsx   eax, word [rcx + r15 * 2]
+    cmp     eax, 50
+    jne     .fail
+    xor     eax, eax
+    jmp     .done
+.fail:
+    mov     eax, 1
+.done:
+    mov     ebx, eax
+    call    mobs_clear
+    call    drops_clear
+    call    events_reset
+    call    faction_reset
+    call    rpg_reset
+    mov     byte [banner_text], 0
+    RESTORE_STATE
+    call    world_clear
+    mov     eax, ebx
+    add     rsp, 8
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; mob_ptr(edi idx) -> rax the mob in that slot (leaf)
+mob_ptr:
+    imul    eax, edi, MOB_size
+    lea     rcx, [mobs]
+    add     rax, rcx
+    ret
+
+; count_guards(edi key) -> eax the folk of ROLE_GUARD carrying that key (leaf)
+count_guards:
+    lea     rcx, [mobs]
+    mov     edx, MAX_MOBS
+    xor     eax, eax
+.l:
+    cmp     dword [rcx + MOB.type], MOB_FOLK
+    jne     .n
+    cmp     [rcx + MOB.patrol], edi
+    jne     .n
+    cmp     byte [rcx + MOB.role], ROLE_GUARD
+    jne     .n
+    inc     eax
+.n:
+    add     rcx, MOB_size
+    dec     edx
+    jnz     .l
+    ret
+
+; floor_cells(edi x0, esi z0, edx x1, ecx z1): the local cells x0 .. x1, z0 .. z1 of the (moved) origin get a STONE
+; floor at y = 10, the columns they lie in claimed lit first
+; rbx = the running z (then acz), r12d = acx, r13d = x0, r14d = x1, r15d = z1; frame: [rsp] z0, [rsp+4] the last acz,
+; [rsp+8] the last acx
+floor_cells:
+    push    rbx
+    push    r12
+    push    r13
+    push    r14
+    push    r15
+    sub     rsp, 16
+    mov     r13d, edi
+    mov     r14d, edx
+    mov     r15d, ecx
+    mov     [rsp], esi
+    mov     eax, esi
+    add     eax, [world_origin_z]
+    sar     eax, 4
+    mov     ebx, eax
+    mov     eax, ecx
+    add     eax, [world_origin_z]
+    sar     eax, 4
+    mov     [rsp + 4], eax
+    mov     eax, edx
+    add     eax, [world_origin_x]
+    sar     eax, 4
+    mov     [rsp + 8], eax
+.cz:
+    mov     eax, r13d
+    add     eax, [world_origin_x]
+    sar     eax, 4
+    mov     r12d, eax
+.cx:
+    mov     edi, r12d
+    mov     esi, ebx
+    call    world_column_claim
+    mov     dword [rax + COLUMN.state], COL_LIT
+    inc     r12d
+    cmp     r12d, [rsp + 8]
+    jle     .cx
+    inc     ebx
+    cmp     ebx, [rsp + 4]
+    jle     .cz
+    mov     ebx, [rsp]
+.z:
+    mov     r12d, r13d
+.x:
+    mov     edi, r12d
+    mov     esi, 10
+    mov     edx, ebx
+    mov     ecx, STONE
+    call    world_set_raw
+    inc     r12d
+    cmp     r12d, r14d
+    jle     .x
+    inc     ebx
+    cmp     ebx, r15d
+    jle     .z
+    add     rsp, 16
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
     ret

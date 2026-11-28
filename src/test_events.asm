@@ -419,6 +419,15 @@ monsters_ok:
     xor     eax, eax
     ret
 
+; wave_raiders(edi wave) -> eax the attackers of that wave of a camp event against the lone level-1 player of
+; fixture_big: 2 in the first wave (ev_wave_size's small start below level 5), then wave + 3
+wave_raiders:
+    lea     eax, [rdi + 3]
+    mov     ecx, 2
+    cmp     edi, 1
+    cmove   eax, ecx
+    ret
+
 ; drop_kinds() -> eax the item entities on the ground
 drop_kinds:
     lea     rcx, [drops]
@@ -579,47 +588,97 @@ camp_up:
 
 ; ---- ev_wave_size ----------------------------------------------------------------------------------------------------
 
-; min(3 + n + players - 1, 8, free - 4), floored at 0: (1,1,64) 4, (4,1,64) 7, (4,3,64) 8 (the cap), (3,1,6) 2 and (1,1,5) 1
-; (the free slots), (1,1,4) 0
+; min(3 + n + players - 1, 8, free - 4), floored at 0 (level 5 or more): (1,1,64) 4, (4,1,64) 7, (4,3,64) 8 (the cap), (3,1,6) 2
+; and (1,1,5) 1 (the free slots), (1,1,4) 0. The first wave against one player below level 5 is 2: (1,1,64) at level 1 and 4
+; is 2, at level 5 is 4; the free slots still cap it, (1,1,5) is 1; with two players (1,2,64) is 5, and the second wave (2,1,64)
+; is 5 at level 1
 test_events_wave_size:
     push    rbp
     mov     rbp, rsp
     mov     edi, 1
     mov     esi, 1
     mov     edx, 64
+    mov     ecx, 5
     call    ev_wave_size
     cmp     eax, 4
     jne     .fail
     mov     edi, 4
     mov     esi, 1
     mov     edx, 64
+    mov     ecx, 5
     call    ev_wave_size
     cmp     eax, 7
     jne     .fail
     mov     edi, 4
     mov     esi, 3
     mov     edx, 64
+    mov     ecx, 5
     call    ev_wave_size
     cmp     eax, 8
     jne     .fail
     mov     edi, 3
     mov     esi, 1
     mov     edx, 6
+    mov     ecx, 5
     call    ev_wave_size
     cmp     eax, 2
     jne     .fail
     mov     edi, 1
     mov     esi, 1
     mov     edx, 5
+    mov     ecx, 5
     call    ev_wave_size
     cmp     eax, 1
     jne     .fail
     mov     edi, 1
     mov     esi, 1
     mov     edx, 4
+    mov     ecx, 5
     call    ev_wave_size
     test    eax, eax
     jnz     .fail
+    mov     edi, 1                      ; a lone player below level 5: the first wave is 2
+    mov     esi, 1
+    mov     edx, 64
+    mov     ecx, 1
+    call    ev_wave_size
+    cmp     eax, 2
+    jne     .fail
+    mov     edi, 1
+    mov     esi, 1
+    mov     edx, 64
+    mov     ecx, 4
+    call    ev_wave_size
+    cmp     eax, 2
+    jne     .fail
+    mov     edi, 1                      ; at level 5 it is 4 again
+    mov     esi, 1
+    mov     edx, 64
+    mov     ecx, 5
+    call    ev_wave_size
+    cmp     eax, 4
+    jne     .fail
+    mov     edi, 1                      ; two players: 5, whatever the level
+    mov     esi, 2
+    mov     edx, 64
+    mov     ecx, 1
+    call    ev_wave_size
+    cmp     eax, 5
+    jne     .fail
+    mov     edi, 2                      ; the second wave is not smaller
+    mov     esi, 1
+    mov     edx, 64
+    mov     ecx, 1
+    call    ev_wave_size
+    cmp     eax, 5
+    jne     .fail
+    mov     edi, 1                      ; the free slots still cap the small first wave
+    mov     esi, 1
+    mov     edx, 5
+    mov     ecx, 1
+    call    ev_wave_size
+    cmp     eax, 1
+    jne     .fail
     xor     eax, eax
     jmp     .ret
 .fail:
@@ -631,9 +690,9 @@ test_events_wave_size:
 ; ---- test_events_camp_flow -------------------------------------------------------------------------------------------
 
 ; A temporary camp: offered (a leader with FF_HELP, 2 guards, the banner), the origin shift keeps its HUD cell, accepted (the
-; START banner, 10 s countdown), then 3 waves of 4, 5 and 6 rival raiders (provoked, key | 2; the last wave's first is an
-; elite), a break between; the last wave cleared pays +40 standing, loot (>= 3 drops) and XP, the banner says the camp is safe,
-; and once the player leaves the event's mobs and the tent go.
+; START banner, 10 s countdown), then 3 waves of 2, 5 and 6 rival raiders (the first is 2 for a lone level-1 player; provoked,
+; key | 2; the last wave's first is an elite), a break between; the last wave cleared pays +40 standing, loot (>= 3 drops) and
+; XP, the banner says the camp is safe, and once the player leaves the event's mobs and the tent go.
 ; rbx = the leader, r12d = the faction, r13d = the standing before, r14d = the wave
 test_events_camp_flow:
     BEGIN
@@ -732,15 +791,18 @@ test_events_camp_flow:
     cmp     eax, r14d
     jne     .fail
     EXPECT_B [ev_hud + EVHUD.state], EVS_WAVE
+    mov     edi, r14d
+    call    wave_raiders
+    mov     edx, eax
     mov     edi, r15d
     mov     esi, r12d
-    lea     edx, [r14 + 3]
     call    raiders_ok
     test    eax, eax
     jz      .fail
-    movzx   eax, byte [ev_hud + EVHUD.left]
-    lea     ecx, [r14 + 3]
-    cmp     eax, ecx
+    mov     edi, r14d
+    call    wave_raiders
+    movzx   ecx, byte [ev_hud + EVHUD.left]
+    cmp     ecx, eax
     jne     .fail
     ; elites among the attackers: one in the last wave, none before
     lea     rcx, [mobs]
@@ -836,7 +898,7 @@ test_events_night_wave:
     call    key_of_leader
     mov     r15d, eax
     mov     edi, r15d
-    mov     edx, 4
+    mov     edx, 2
     call    monsters_ok
     test    eax, eax
     jz      .fail
@@ -855,7 +917,7 @@ test_events_night_wave:
     call    key_of_leader
     mov     edi, eax
     mov     esi, r12d
-    mov     edx, 4
+    mov     edx, 2
     call    raiders_ok
     test    eax, eax
     jz      .fail

@@ -41,7 +41,7 @@ The other ideas in the untracked `feature-requests.md` (defensive gear such as p
 4. **Attackers.** A wave or ambush is chosen when it starts:
    - If `sky_is_night(game_time)` and the difficulty is not Peaceful, it is monsters: `rng%10` 0..4 ZOMBIE, 5..7 SKELETON, 8..9 SPIDER. No creepers.
    - Otherwise it is raiders: ROLE_PATROL folk of the attacker faction, class `1 + rng%4`.
-   - Size = `3 + n + (players − 1)`, where n is the 1-based wave or ambush index and players are those within 64 blocks of the anchor. Cap 8, and never more than `free mob slots − 4`. A size ≤ 0 waits: retry every 60 steps.
+   - Size = `3 + n + (players − 1)`, where n is the 1-based wave or ambush index and players are those within 64 blocks of the anchor. Cap 8, and never more than `free mob slots − 4`. A size ≤ 0 waits: retry every 60 steps. (0.15: the first wave against one player below level 5 is 2, before the slot cap.)
    - The first attacker of the last wave or ambush is elite (`make_elite`).
    - Spawn order per attacker: `spawn_at_ground(type, cell x, cell z, GROUND_HOSTILE)` (type `MOB_FOLK` for raiders), then for a raider `folk_init(slot, rival, ROLE_PATROL, class)`, then `mob_set_level(slot, ev.level)`, then `make_elite(rdx = mob)` for the elite, then `patrol = key|2`, `dest = home = the protected NPC's position`, and `provoked = 600` for a raider.
    - Raiders get `provoked = 600`, refreshed every 60 steps, so they also target players in Survival above Peaceful.
@@ -232,7 +232,7 @@ events_skip() -> eax 1/0                         ; debug: WAVE/AMBUSH remove att
                                                  ; TRAVEL hop the party to the next threshold (or dest - 6 blocks)
 events_finish(edi win)                           ; debug: WON now (1) or LOST with EVL_ABANDONED (0)
 events_status(rdi out) -> rax end                ; debug text, no NUL: "none" | "<Kind> <Faction> <state> w/n (k left)"
-ev_wave_size(edi n, esi players, edx free_slots) -> eax   ; pure: min(3+n+players-1, 8, free-4), floored at 0
+ev_wave_size(edi n, esi players, edx free_slots, ecx level) -> eax   ; pure: min(3+n+players-1, 8, free-4), floored at 0; 2 for n = 1, one player, level < 5
 globals: ev_hud (EVHUD), ev_kind_waves (db 0,3,4,2,3), ev_kind_rep (db 0,40,60,30,50)
 ```
 

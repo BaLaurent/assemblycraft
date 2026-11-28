@@ -557,9 +557,19 @@ ev_pick_rival:
     pop     rbx
     ret
 
-; ev_wave_size(edi n, esi players, edx free_slots) -> eax min(3 + n + players - 1, 8, free - 4), floored at 0
+; ev_wave_size(edi n, esi players, edx free_slots, ecx level) -> eax min(3 + n + players - 1, 8, free - 4), floored
+; at 0; the first wave against one player below level 5 is 2 raiders, not 4 (before the free-slot cap: a lone
+; level-1 player could not hold a camp against four)
 ev_wave_size:
     lea     eax, [rdi + rsi + 2]
+    cmp     edi, 1
+    jne     .cap
+    cmp     esi, 1
+    jne     .cap
+    cmp     ecx, 5
+    jge     .cap
+    mov     eax, 2
+.cap:
     mov     ecx, 8
     cmp     eax, ecx
     cmovg   eax, ecx
@@ -2672,6 +2682,7 @@ ev_do_wave:
     mov     edx, eax
     mov     edi, [ev_wave]
     mov     esi, r12d
+    mov     ecx, [ev_level]
     call    ev_wave_size
     mov     [ev_size], eax
 .spawn:
