@@ -389,6 +389,10 @@ drops_step:
 .remote:                                ; the host: a remote player's pickup (net_give_out sends it to him)
     cmp     byte [net_role], NET_ROLE_HOST
     jne     .next
+    lea     rax, [drops_end]            ; the last slot is the guests' staging slot: no snapshot shows what lies in it,
+    sub     rax, DROP_size              ; so no remote player takes it (the host's own pickup above still does)
+    cmp     rbx, rax
+    je      .next
     mov     rdi, rbx
     call    drop_remote
     test    eax, eax

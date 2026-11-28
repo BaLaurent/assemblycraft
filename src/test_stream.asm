@@ -12,14 +12,15 @@ extern worldgen_set_seed, conts, cont_create, cont_at, gen_bufs, install_waiting
 extern net_role, net_peers, gen_seed, col_index
 extern net_in_world, net_capture, net_captured, net_column_forget, net_colv_pending
 extern nw_apply_edit, net_edits_replay, net_edit_columns, region_read_column, world_set_raw
+extern test_tmp_path
 
 %define GJ_CAP 4096                     ; the capture buffer of test_stream_guest_local_until_joined
 %define PE_MAX 32                       ; the most columns test_stream_pending_edit_columns asks net_edit_columns for
 
 section .rodata
-dir_stream:     db "/tmp/ac9t-stream", 0
-dir_conts:      db "/tmp/ac9t-stream-conts", 0
-dir_pending:    db "/tmp/ac11t-pending", 0
+sfx_stream:     db "stream", 0
+sfx_conts:      db "stream-conts", 0
+sfx_pending:    db "pending", 0
 align 4
 k_one:          dd 1.0
 k_004:          dd 0.004
@@ -42,8 +43,27 @@ sv_seed:        resd 1
 gj_cap:         resb GJ_CAP            ; test_stream_guest_local_until_joined: what the capture seam recorded
 gj_pend:        resd 1                 ; ... and the column requests that were pending before it
 pe_cols:        resd 2 * PE_MAX        ; test_stream_pending_edit_columns: the (acx, acz) pairs net_edit_columns listed
+dir_stream:     resb 128               ; this run's own directories (tmp_paths)
+dir_conts:      resb 128
+dir_pending:    resb 128
 
 section .text
+
+; tmp_paths(): the directories these tests write, named by this run's pid (selftest.asm's test_tmp_path), so two selftest
+; runs at once do not meet in them
+tmp_paths:
+    sub     rsp, 8
+    lea     rdi, [sfx_stream]
+    lea     rsi, [dir_stream]
+    call    test_tmp_path
+    lea     rdi, [sfx_conts]
+    lea     rsi, [dir_conts]
+    call    test_tmp_path
+    lea     rdi, [sfx_pending]
+    lea     rsi, [dir_pending]
+    call    test_tmp_path
+    add     rsp, 8
+    ret
 
 ; all_lit(edi acx, esi acz, edx r) -> eax 1 when every column within Chebyshev r of (acx, acz) is COL_LIT
 all_lit:
@@ -345,6 +365,7 @@ test_stream_sync:
     push    r12
     push    r13
     push    r14
+    call    tmp_paths
     xor     ebx, ebx                    ; 0 = pass
     mov     r12d, [settings + SETTINGS.render_dist]
     mov     dword [settings + SETTINGS.render_dist], 2
@@ -1099,10 +1120,12 @@ queue_edit:
 ; queue and expire after 600 frames - and the guest's world would differ from the host's for good. With the local
 ; player in column 0 and no remote player: (a) an edit in column (200, 0) is queued and listed; stream_update loads
 ; and lights that column and keeps it: a block poked into it (not saved) is still there after 40 updates, and so
-; is the edit; (b) the replay applies it; (c) nothing waits for the column any more, so the next updates unload
-; it - saved with the edit; (d) an edit that expires in the queue (601 replays, no stream) brings its column in
-; no more; (e) three edits, two of them in column 100, are listed as 2 columns, the oldest first; edits in 34
-; columns list PE_MAX, the oldest first, and are all applied in the end, each column saved with its edits.
+; is the edit; (b) the replay applies it; (c) nothing waits for the column any more, but it was listed lately: it
+; stays through 59 more updates (it is held 60 frames after the last listing, so a burst of edits does not load
+; and unload it every other frame) and the 60th unloads it - saved with the edit; (d) an edit that expires in the
+; queue (601 replays, no stream) brings its column in no more; (e) three edits, two of them in column 100, are
+; listed as 2 columns, the oldest first; edits in 34 columns list PE_MAX, the oldest first, and are all applied
+; in the end, each column saved with its edits.
 ; -> eax 0 = pass
 test_stream_pending_edit_columns:
     push    rbp
@@ -1111,6 +1134,7 @@ test_stream_pending_edit_columns:
     push    r12
     push    r13
     push    r14
+    call    tmp_paths
     xor     ebx, ebx                    ; 0 = pass
     movzx   r13d, byte [net_role]
     mov     eax, [gen_seed]
@@ -1188,9 +1212,18 @@ test_stream_pending_edit_columns:
     call    world_get
     cmp     eax, BRICK
     jne     .bad
-    mov     edi, 8                      ; (c) nothing waits any more: the column goes ...
+    mov     edi, 8                      ; (c) nothing waits any more: the column is held for 59 updates ...
     mov     esi, 8
-    mov     edx, 3
+    mov     edx, 59
+    call    pump_n
+    mov     edi, 200
+    xor     esi, esi
+    call    world_column
+    test    rax, rax
+    jz      .bad
+    mov     edi, 8                      ;     ... and goes with the 60th
+    mov     esi, 8
+    mov     edx, 1
     call    pump_n
     mov     edi, 200
     xor     esi, esi
@@ -1287,9 +1320,9 @@ test_stream_pending_edit_columns:
     jnz     .frames
     jmp     .bad                        ;     (not all of them within 600 frames)
 .applied:
-    mov     edi, 8                      ;     the last columns go
+    mov     edi, 8                      ;     the last columns go, when their 60 frames are over
     mov     esi, 8
-    mov     edx, 3
+    mov     edx, 60
     call    pump_n
     xor     r14d, r14d
 .saved:

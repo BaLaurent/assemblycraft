@@ -10,6 +10,7 @@ global test_net_mob_snapshot_apply, test_net_mob_target_nearest, test_net_guest_
 global test_net_kill_credit, test_net_pvp_toggle
 global test_net_drop_slot63, test_net_kill_authority, test_net_fang_kill_reset, test_net_folk_provoker_kept
 global test_net_spawn_per_centre, test_net_spawn_rotation
+global test_net_drop_staging_pickup
 
 extern net_role, net_self, net_pvp, net_applying, net_hit_peer, net_peers, net_capture, net_captured
 extern mobs, mobs_clear, mobs_step, mob_spawn, mob_replica_init, mob_set_stun, drops, drops_clear
@@ -24,6 +25,7 @@ extern world_origin_x, world_origin_z, structures_step, mob_spawn_level
 extern inv, inv_clear, inv_sel, rpg_keystones, gear_powers, combat_stamina
 extern net_drop_flush, net_pos_out, combat_melee, combat_fang_slot, combat_fang_t, abilities_cd, folk_on_player_hit
 extern mobs_spawn_tick
+extern drops_step, inv_count
 
 %define CAP_SIZE 16384
 
@@ -1620,6 +1622,88 @@ test_net_drop_slot63:
     cmp     byte [drops + 63 * DROP_size + DROP.id], ARROW
     jne     .fail                               ; a toss that waits there is not overwritten ...
     cmp     byte [drops + 63 * DROP_size + DROP.count], 3
+    jne     .fail
+    xor     ebx, ebx
+    jmp     .out
+.fail:
+    mov     ebx, 1
+.out:
+    call    nt_restore
+    mov     eax, ebx
+    add     rsp, 8
+    pop     rbx
+    pop     rbp
+    ret
+
+; The staging slot 63 holds nothing a remote player can take at the host: no snapshot shows what lies in it, so a guest could not
+; see what the host's step would hand him. A stack of arrows lies in slot 7 and one of stone in slot 63, both at a READY guest's feet
+; on a stone floor: one drops_step hands him the arrows (a GIVE for guest 1, the drop gone, nothing else sent) and leaves the stone
+; lying; the host's own player, standing there instead, still picks the stone up
+test_net_drop_staging_pickup:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    call    world_clear
+    call    nt_fixture
+    xor     edi, edi
+    mov     esi, 31
+    call    nt_floor
+    mov     byte [net_role], NET_ROLE_HOST
+    mov     byte [net_self], 0
+    mov     edi, 1
+    movss   xmm0, [k_20_5]
+    movss   xmm1, [k_11]
+    movss   xmm2, [k_20_5]
+    call    peer_ready
+    mov     byte [drops + 7 * DROP_size + DROP.id], ARROW
+    mov     byte [drops + 7 * DROP_size + DROP.count], 4
+    mov     dword [drops + 7 * DROP_size + DROP.x], __float32__(20.5)
+    mov     dword [drops + 7 * DROP_size + DROP.y], __float32__(11.0)
+    mov     dword [drops + 7 * DROP_size + DROP.z], __float32__(20.5)
+    mov     byte [drops + 63 * DROP_size + DROP.id], STONE
+    mov     byte [drops + 63 * DROP_size + DROP.count], 5
+    mov     dword [drops + 63 * DROP_size + DROP.x], __float32__(20.5)
+    mov     dword [drops + 63 * DROP_size + DROP.y], __float32__(11.0)
+    mov     dword [drops + 63 * DROP_size + DROP.z], __float32__(20.5)
+    lea     rdi, [cap_a]
+    call    capture_on
+    call    drops_step
+    mov     eax, [net_captured]
+    mov     [cap_a_len], eax
+    call    capture_off
+    cmp     byte [drops + 7 * DROP_size + DROP.id], 0
+    jne     .fail                               ; the arrows went to the guest ...
+    lea     rdi, [cap_a]
+    mov     esi, [cap_a_len]
+    mov     edx, MT_GIVE
+    xor     ecx, ecx
+    call    cap_find
+    test    rax, rax
+    jz      .fail
+    cmp     byte [rax], 1                       ; ... guest 1 ...
+    jne     .fail
+    cmp     byte [rax + 4], ARROW               ; ... as a GIVE of the arrows ...
+    jne     .fail
+    lea     rdi, [cap_a]
+    mov     esi, [cap_a_len]
+    mov     edx, MT_GIVE
+    mov     ecx, 1
+    call    cap_find
+    test    rax, rax
+    jnz     .fail                               ; ... and of nothing else
+    cmp     byte [drops + 63 * DROP_size + DROP.id], STONE
+    jne     .fail                               ; the stone in the staging slot lies still
+    cmp     byte [drops + 63 * DROP_size + DROP.count], 5
+    jne     .fail
+    mov     dword [player + BODY.x], __float32__(20.5)     ; the host's own player takes it as any drop
+    mov     dword [player + BODY.z], __float32__(20.5)
+    call    drops_step
+    cmp     byte [drops + 63 * DROP_size + DROP.id], 0
+    jne     .fail
+    mov     edi, STONE
+    call    inv_count
+    cmp     eax, 5
     jne     .fail
     xor     ebx, ebx
     jmp     .out

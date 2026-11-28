@@ -46,6 +46,8 @@ extern net_role, net_in_world, net_rdist_cap, net_stream_centres, net_edit_colum
 %define MAX_LIGHT       6               ; columns lit per stream_update
 %define FAIL_MAX        64              ; columns backing off at once (fail_list)
 %define MAX_EDIT_COLS   32              ; columns kept for waiting block edits at once (the max passed to net_edit_columns)
+%define EK_MAX          64              ; columns held for block edits that waited for them (su_ek)
+%define EK_KEEP         60              ; frames a column stays loaded after the last block edit that waited for it
 
 section .rodata
 d_1e9:          dq 1.0e9
@@ -79,6 +81,8 @@ su_nex:         resd 1                  ; remote players' columns this call (a h
 su_ex:          resd 2 * (NET_MAX_PEERS - 1)    ; their (acx, acz) pairs
 su_ned:         resd 1                  ; columns with a block edit waiting for them (a hosting peer) ...
 su_ed:          resd 2 * MAX_EDIT_COLS  ; ... their (acx, acz), the oldest edit's column first
+su_ekn:         resd 1                  ; entries of su_ek in use
+su_ek:          resd 3 * EK_MAX         ; {acx, acz, the stream_frame net_edit_columns last listed it}: its column is kept EK_KEEP frames
 stream_ccx:     resd 1                  ; the centre column of the last stream_update (absolute chunk coordinates):
 stream_ccz:     resd 1                  ; render.asm measures the columns it never meshes from it
 
@@ -380,6 +384,7 @@ stream_begin:
     call    worldgen_set_seed
     inc     dword [stream_session]
     mov     dword [fail_n], 0           ; no column is backing off in the new session
+    mov     dword [su_ekn], 0           ; and none is held for an edit
     mov     dword [msg_done], 0
     mov     rdi, r12
     call    region_set_dir
@@ -922,12 +927,80 @@ stream_light:
     pop     rbx
     ret
 
+; ek_update(): the table of the columns held for block edits (su_ek): an entry whose last listing is EK_KEEP frames old
+; goes (unsigned: an entry of an earlier session is old too), then every column su_ed lists this frame is stamped with
+; stream_frame, added when it is new (a full table adds nothing: that column is still kept this frame as listed, and
+; unloads as soon as it is not). Host only. A leaf: rax, rcx, rdx, rsi, r8-r11 only.
+ek_update:
+    lea     rsi, [su_ek]
+    mov     ecx, [su_ekn]
+    xor     r8d, r8d                    ; entries kept: the write index
+    xor     edx, edx                    ; the read index
+.prune:
+    cmp     edx, ecx
+    jae     .pruned
+    imul    eax, edx, 12
+    mov     r9d, [stream_frame]
+    sub     r9d, [rsi + rax + 8]
+    cmp     r9d, EK_KEEP
+    jae     .drop
+    imul    r10d, r8d, 12
+    mov     r11d, [rsi + rax]
+    mov     [rsi + r10], r11d
+    mov     r11d, [rsi + rax + 4]
+    mov     [rsi + r10 + 4], r11d
+    mov     r11d, [rsi + rax + 8]
+    mov     [rsi + r10 + 8], r11d
+    inc     r8d
+.drop:
+    inc     edx
+    jmp     .prune
+.pruned:
+    mov     [su_ekn], r8d
+    xor     edx, edx                    ; the listed column
+.list:
+    cmp     edx, [su_ned]
+    jae     .ret
+    mov     r9d, [su_ed + rdx*8]
+    mov     r10d, [su_ed + rdx*8 + 4]
+    xor     ecx, ecx
+.find:
+    cmp     ecx, [su_ekn]
+    jae     .add
+    imul    eax, ecx, 12
+    cmp     [rsi + rax], r9d
+    jne     .find_next
+    cmp     [rsi + rax + 4], r10d
+    jne     .find_next
+    mov     r11d, [stream_frame]
+    mov     [rsi + rax + 8], r11d       ; known: stamped again
+    jmp     .listed
+.find_next:
+    inc     ecx
+    jmp     .find
+.add:
+    mov     ecx, [su_ekn]
+    cmp     ecx, EK_MAX
+    jae     .listed
+    imul    eax, ecx, 12
+    mov     [rsi + rax], r9d
+    mov     [rsi + rax + 4], r10d
+    mov     r11d, [stream_frame]
+    mov     [rsi + rax + 8], r11d
+    inc     dword [su_ekn]
+.listed:
+    inc     edx
+    jmp     .list
+.ret:
+    ret
+
 ; stream_update(edi x, esi z, xmm0 budget_s): one frame around the local cell (x, z).
 ; 1. unload the columns beyond R + 2 of the local column, beyond MP_SIM_R + 2 of every remote player's
-; column and without a block edit waiting for them, 2. install the generator's finished columns, 3. start the
-; missing columns within R + 1 nearest first (region file, the host's blob, worker or inline), then those
-; within MP_SIM_R + 1 of each remote player (a hosting peer: net_stream_centres), then the columns of the
-; waiting block edits (just the column), 4. light the columns that hold blocks, in the same order.
+; column and without a block edit waiting for them (or one that waited for them in the last EK_KEEP
+; frames), 2. install the generator's finished columns, 3. start the missing columns within R + 1 nearest
+; first (region file, the host's blob, worker or inline), then those within MP_SIM_R + 1 of each remote
+; player (a hosting peer: net_stream_centres), then the columns of the waiting block edits (just the column),
+; 4. light the columns that hold blocks, in the same order.
 ; Steps 3 and 4 stop when budget_s seconds have passed; 1 and 2 always run. A column whose install did not
 ; fit (world_install -1) is passed over for BACKOFF_FRAMES frames - its buffer stays DONE, or its record goes
 ; free again - and every other column carries on.
@@ -982,6 +1055,7 @@ stream_update:
     cmp     eax, ecx
     cmova   eax, ecx
     mov     [su_ned], eax
+    call    ek_update                   ; and the columns of the edits that waited lately keep their stamp
 .unload:
     lea     r14, [columns]
     xor     r15d, r15d                  ; slot
@@ -1031,7 +1105,7 @@ stream_update:
     mov     ecx, [su_ned]
 .u_ed:
     test    ecx, ecx
-    jz      .u_unload
+    jz      .u_ek
     dec     ecx
     mov     edx, [r14 + COLUMN.cx]
     cmp     [su_ed + rcx*8], edx
@@ -1040,6 +1114,25 @@ stream_update:
     cmp     [su_ed + rcx*8 + 4], edx
     jne     .u_ed
     jmp     .u_next                     ; kept until the edit is applied
+.u_ek:                                  ; or held one lately: a burst of edits does not load and unload it again
+    mov     ecx, [su_ekn]
+.u_ekn:
+    test    ecx, ecx
+    jz      .u_unload
+    dec     ecx
+    imul    edx, ecx, 12
+    lea     rsi, [su_ek]
+    add     rsi, rdx
+    mov     edx, [r14 + COLUMN.cx]
+    cmp     [rsi], edx
+    jne     .u_ekn
+    mov     edx, [r14 + COLUMN.cz]
+    cmp     [rsi + 4], edx
+    jne     .u_ekn
+    mov     edx, [stream_frame]
+    sub     edx, [rsi + 8]
+    cmp     edx, EK_KEEP
+    jb      .u_next                     ; listed less than EK_KEEP frames ago
 .u_unload:
     cmp     byte [net_role], NET_ROLE_GUEST
     jne     .u_state

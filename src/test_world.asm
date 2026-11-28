@@ -13,14 +13,15 @@ extern dir_remove_tree, file_stat_mtime, file_pread, file_patch
 extern world_drop_all, world_column_release, world_column_slot, world_chunk, col_index, columns, world_chunk_alloc
 extern region_encode_column, decode_blob, blob_buf
 extern gen_column, worldgen_set_seed, gen_seed, cont_create, cont_at
+extern test_tmp_path
 
 %define HASH_INV_A  0x0E8B2F51          ; the inverse of the bucket hash's multiplier 0x9E3779B1 modulo 2^32
 
 section .rodata
-dir_wsl:        db "/tmp/ac9t-wsl", 0
-dir_region:     db "/tmp/ac9t-region", 0
-file_r00:       db "/tmp/ac9t-region/regions/r.0.0.bin", 0
-file_rm10:      db "/tmp/ac9t-region/regions/r.-1.0.bin", 0
+sfx_wsl:        db "wsl", 0
+sfx_region:     db "region", 0
+sfx_r00:        db "region/regions/r.0.0.bin", 0
+sfx_rm10:       db "region/regions/r.-1.0.bin", 0
 flip_byte:      db "X"
 hkeys:          dd 0, 0,  64, 0,  0, 64,  64, 64,  -64, -64,  8191, -8191      ; (acx, acz): once the same toroidal slot
 hm_buckets:     dd 8189, 8190, 8191, 0, 1, 2                                  ; home buckets of the mixed cluster
@@ -36,6 +37,10 @@ alignb 8
 hrec:           resq 6
 halive:         resb 30
 seed_keep:      resd 1
+dir_wsl:        resb 128                ; this run's own directories and files (tmp_paths)
+dir_region:     resb 128
+file_r00:       resb 128
+file_rm10:      resb 128
 
 section .text
 
@@ -95,6 +100,25 @@ section .text
 %macro GBLOCK 3
     movzx   eax, byte [gb + GENBUF.blocks + (((%2) << 8) | ((%3) << 4) | (%1))]
 %endmacro
+
+; tmp_paths(): the directories and files these tests write, named by this run's pid (selftest.asm's test_tmp_path), so
+; two selftest runs at once do not meet in them
+tmp_paths:
+    sub     rsp, 8
+    lea     rdi, [sfx_wsl]
+    lea     rsi, [dir_wsl]
+    call    test_tmp_path
+    lea     rdi, [sfx_region]
+    lea     rsi, [dir_region]
+    call    test_tmp_path
+    lea     rdi, [sfx_r00]
+    lea     rsi, [file_r00]
+    call    test_tmp_path
+    lea     rdi, [sfx_rm10]
+    lea     rsi, [file_rm10]
+    call    test_tmp_path
+    add     rsp, 8
+    ret
 
 ; ---- bounds ------------------------------------------------------------------------------------------------
 
@@ -345,6 +369,7 @@ test_world_save_load:
 %if WORLDHDR.bed_set != 320 || WORLDHDR.boats != 332 || WORLDHDR.mob_count != 1024 || WORLDHDR.mobs != 1028 || WORLDHDR.sites != 2312
     jmp     .fail
 %endif
+    call    tmp_paths
     xor     ebx, ebx                    ; 0 = pass
     call    world_clear
     SET     1, 2, 3, BRICK
@@ -609,6 +634,7 @@ test_region_roundtrip:
     push    r12
     push    r13
     push    r14
+    call    tmp_paths
     xor     ebx, ebx                    ; 0 = pass
     call    world_clear
     lea     rax, [conts]                ; a chest at (4, 10, 4) holding 3 diamonds

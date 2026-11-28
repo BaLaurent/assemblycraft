@@ -238,8 +238,8 @@ hud_draw:
     call    hud_stealth
     cmp     dword [app_state], ST_PLAYING ; health bars, name tags and numbers stay out of screens
     jne     .no_overlays
+    call    peers_hud                   ; the players' name plates first: a mob in front keeps its bar and level readable
     call    hud_mobs
-    call    peers_hud
     call    dmgnum_draw
 .no_overlays:
     call    hud_sleep_fade

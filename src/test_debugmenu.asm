@@ -35,6 +35,7 @@ extern game_new, game_save, game_load, game_teleport
 extern file_read, file_write_atomic, mkdir_p, dir_remove_tree, str_copy, str_eq
 extern saves_init, saves_scan, world_list, world_count
 extern item_max_stack
+extern test_tmp_path
 
 %define WEBN(a, n) (NUM_ARCHETYPES + ((a) - 1) * 18 + (n))
 
@@ -50,18 +51,19 @@ k_19_5:     dd 19.5
 k_3_5:      dd 3.5
 k_11:       dd 11.0
 k_step:     dd 0.016666668              ; one fixed step: game_frame runs exactly one sim_step
-d_world_str:   db "/tmp/assemblycraft-selftest-dbg-world", 0
-d_regions_str: db "/tmp/assemblycraft-selftest-dbg-world/regions", 0
-p_hdr:         db "/tmp/assemblycraft-selftest-dbg-world/world.hdr", 0
+sfx_world:     db "dbg-world", 0
+sfx_regions:   db "dbg-world/regions", 0
+sfx_hdr:       db "dbg-world/world.hdr", 0
 name_dbg:      db "Debugged", 0
 name_other:    db "Elsewhere", 0
-d_data:        db "/tmp/assemblycraft-selftest-dbg-data", 0
-w_marked:      db "/tmp/assemblycraft-selftest-dbg-data/worlds/Marked", 0
-w_plain:       db "/tmp/assemblycraft-selftest-dbg-data/worlds/Plain", 0
-w_marked_regions: db "/tmp/assemblycraft-selftest-dbg-data/worlds/Marked/regions", 0
-w_plain_regions:  db "/tmp/assemblycraft-selftest-dbg-data/worlds/Plain/regions", 0
-p_marked_hdr:  db "/tmp/assemblycraft-selftest-dbg-data/worlds/Marked/world.hdr", 0
-p_plain_hdr:   db "/tmp/assemblycraft-selftest-dbg-data/worlds/Plain/world.hdr", 0
+sfx_data:      db "dbg-data", 0
+sfx_worlds:    db "dbg-data/worlds", 0
+sfx_marked:    db "dbg-data/worlds/Marked", 0
+sfx_plain:     db "dbg-data/worlds/Plain", 0
+sfx_marked_regions: db "dbg-data/worlds/Marked/regions", 0
+sfx_plain_regions:  db "dbg-data/worlds/Plain/regions", 0
+sfx_marked_hdr: db "dbg-data/worlds/Marked/world.hdr", 0
+sfx_plain_hdr:  db "dbg-data/worlds/Plain/world.hdr", 0
 n_marked:      db "Marked", 0
 n_plain:       db "Plain", 0
 t_0:           db "0", 0
@@ -91,8 +93,59 @@ dir_buf:    resb 128
 file_buf:   resb WORLD_HDR_SIZE + 16
 hdr_img:    resb WORLD_HDR_SIZE
 out_i32:    resd 1
+d_world_str:   resb 128                ; this run's own directories and files (tmp_paths)
+d_regions_str: resb 128
+p_hdr:         resb 128
+d_data:        resb 128
+d_worlds:      resb 128
+w_marked:      resb 128
+w_plain:       resb 128
+w_marked_regions: resb 128
+w_plain_regions:  resb 128
+p_marked_hdr:  resb 128
+p_plain_hdr:   resb 128
 
 section .text
+
+; tmp_paths(): the directories and files these tests write, named by this run's pid (selftest.asm's test_tmp_path), so
+; two selftest runs at once do not meet in them
+tmp_paths:
+    sub     rsp, 8
+    lea     rdi, [sfx_world]
+    lea     rsi, [d_world_str]
+    call    test_tmp_path
+    lea     rdi, [sfx_regions]
+    lea     rsi, [d_regions_str]
+    call    test_tmp_path
+    lea     rdi, [sfx_hdr]
+    lea     rsi, [p_hdr]
+    call    test_tmp_path
+    lea     rdi, [sfx_data]
+    lea     rsi, [d_data]
+    call    test_tmp_path
+    lea     rdi, [sfx_worlds]
+    lea     rsi, [d_worlds]
+    call    test_tmp_path
+    lea     rdi, [sfx_marked]
+    lea     rsi, [w_marked]
+    call    test_tmp_path
+    lea     rdi, [sfx_plain]
+    lea     rsi, [w_plain]
+    call    test_tmp_path
+    lea     rdi, [sfx_marked_regions]
+    lea     rsi, [w_marked_regions]
+    call    test_tmp_path
+    lea     rdi, [sfx_plain_regions]
+    lea     rsi, [w_plain_regions]
+    call    test_tmp_path
+    lea     rdi, [sfx_marked_hdr]
+    lea     rsi, [p_marked_hdr]
+    call    test_tmp_path
+    lea     rdi, [sfx_plain_hdr]
+    lea     rsi, [p_plain_hdr]
+    call    test_tmp_path
+    add     rsp, 8
+    ret
 
 ; STEPS n: the detector's clock runs n fixed steps (clobbers ebx)
 %macro STEPS 1
@@ -342,6 +395,7 @@ test_debug_cheater_mark_roundtrip:
     mov     rbp, rsp
     push    rbx
     sub     rsp, 8
+    call    tmp_paths
     call    fixture
     lea     rdi, [d_world]
     lea     rsi, [d_world_str]
@@ -553,6 +607,7 @@ test_debug_world_list_flag:
     mov     rbp, rsp
     push    rbx
     sub     rsp, 8
+    call    tmp_paths
     call    fixture
     lea     rdi, [d_data]
     call    dir_remove_tree
@@ -601,6 +656,12 @@ test_debug_world_list_flag:
 .fail:
     mov     ebx, 1
 .done:
+    lea     rdi, [w_marked]             ; dir_remove_tree goes one level down: the worlds first, then worlds/, then the base
+    call    dir_remove_tree
+    lea     rdi, [w_plain]
+    call    dir_remove_tree
+    lea     rdi, [d_worlds]
+    call    dir_remove_tree
     lea     rdi, [d_data]
     call    dir_remove_tree
     mov     eax, ebx

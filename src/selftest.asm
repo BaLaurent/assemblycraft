@@ -58,6 +58,7 @@ extern test_step_up_slab_not_block, test_stairs_then_block, test_door_blocks_unt
 extern test_ladder_climb, test_fence_cannot_jump, test_place_variants
 extern test_door_break_removes_pair_and_support, test_raycast_shapes
 extern test_rpg_attributes_and_respec, test_rpg_keystones_and_caps
+extern test_respec_nothing_to_refund, test_gear_pick_base_archetype
 extern test_gear_decode_deterministic, test_gear_stats_and_powers
 extern test_gear_drops_and_chests, test_gear_jewelry_and_no_wear
 extern test_damage_pipeline, test_status_effects, test_heavy_attack_and_speed
@@ -70,6 +71,7 @@ extern test_worldgen_biomes, test_worldgen_column_independence, test_worldgen_sp
 extern test_worldgen_water_ice
 extern test_sitestate_eviction, test_region_plan_camps
 extern test_entities_rebase, test_entities_remove_box, test_containers_signed, test_mob_water_ai
+extern test_mob_avoids_ledge
 extern test_swim_physics, test_breath_and_drowning, test_bed_place_and_break
 extern test_sleep_rules, test_bed_respawn, test_boats
 extern test_new_blocks_tables, test_shapes_new
@@ -85,6 +87,7 @@ extern test_shrine_and_folk_dispatch, test_shrine_block_tables
 extern test_terrain_blocks_tables, test_mesher_lava
 extern test_biome_ladder
 extern test_lava_burns, test_new_biome_consumers
+extern test_lava_burn_unscaled
 extern test_caves_reworked
 extern test_grimoire_tiles
 extern test_ui_nine_layout
@@ -121,11 +124,13 @@ extern test_net_plane_rec, test_net_plane_leave, test_net_plane_crash, test_net_
 extern test_net_mob_snapshot_apply, test_net_mob_target_nearest, test_net_guest_hit_forward
 extern test_net_kill_credit, test_net_pvp_toggle
 extern test_net_drop_slot63, test_net_kill_authority, test_net_fang_kill_reset, test_net_folk_provoker_kept
+extern test_net_drop_staging_pickup
 extern test_net_quest_shared, test_net_sleep_all, test_net_ghost_projectile
 extern test_net_pvp_spells, test_net_quest_refund, test_net_proj_owner, test_net_relay_limit
 extern test_net_spawn_per_centre, test_net_spawn_rotation
 extern test_evsites_camp_site, test_evsites_route, test_evsites_site_of, test_evsites_hop
 extern test_evsites_road_from
+extern test_evsites_tent_restore, test_evsites_camp_tries, test_events_road_accept
 extern test_folk_event_targets, test_folk_caravan, test_mobs_event_march, test_arrows_event_monster
 extern test_folk_defender_immune
 extern test_hud_heading_dist, test_net_event_state, test_net_event_accept, test_spell_net
@@ -134,6 +139,7 @@ extern test_events_abandon, test_events_monster_strike, test_events_caravan_flow
 extern test_events_net
 extern test_plane_recipes, test_plane_item_tables
 extern test_planes_place, test_planes_takeoff, test_planes_stall, test_planes_landing
+extern test_planes_short_takeoff
 extern test_planes_crashes, test_planes_governor, test_planes_save_load, test_planes_leave
 extern test_planes_camera, test_planes_seats, test_planes_roles, test_planes_water
 extern test_planes_hum
@@ -293,6 +299,8 @@ tests:
     TEST door_break_removes_pair_and_support
     TEST raycast_shapes
     TEST rpg_attributes_and_respec
+    TEST respec_nothing_to_refund
+    TEST gear_pick_base_archetype
     TEST rpg_keystones_and_caps
     TEST gear_decode_deterministic
     TEST gear_stats_and_powers
@@ -324,6 +332,7 @@ tests:
     TEST entities_remove_box
     TEST containers_signed
     TEST mob_water_ai
+    TEST mob_avoids_ledge
     TEST swim_physics
     TEST breath_and_drowning
     TEST bed_place_and_break
@@ -362,6 +371,7 @@ tests:
     TEST mesher_lava
     TEST biome_ladder
     TEST lava_burns
+    TEST lava_burn_unscaled
     TEST new_biome_consumers
     TEST caves_reworked
     TEST grimoire_tiles
@@ -450,6 +460,7 @@ tests:
     TEST net_kill_credit
     TEST net_pvp_toggle
     TEST net_drop_slot63
+    TEST net_drop_staging_pickup
     TEST net_kill_authority
     TEST net_fang_kill_reset
     TEST net_folk_provoker_kept
@@ -467,6 +478,9 @@ tests:
     TEST evsites_site_of
     TEST evsites_hop
     TEST evsites_road_from
+    TEST evsites_tent_restore
+    TEST evsites_camp_tries
+    TEST events_road_accept
     TEST folk_event_targets
     TEST folk_caravan
     TEST mobs_event_march
@@ -489,6 +503,7 @@ tests:
     TEST plane_item_tables
     TEST planes_place
     TEST planes_takeoff
+    TEST planes_short_takeoff
     TEST planes_stall
     TEST planes_landing
     TEST planes_crashes
@@ -654,6 +669,8 @@ section .rodata
     TESTNAME door_break_removes_pair_and_support
     TESTNAME raycast_shapes
     TESTNAME rpg_attributes_and_respec
+    TESTNAME respec_nothing_to_refund
+    TESTNAME gear_pick_base_archetype
     TESTNAME rpg_keystones_and_caps
     TESTNAME gear_decode_deterministic
     TESTNAME gear_stats_and_powers
@@ -685,6 +702,7 @@ section .rodata
     TESTNAME entities_remove_box
     TESTNAME containers_signed
     TESTNAME mob_water_ai
+    TESTNAME mob_avoids_ledge
     TESTNAME swim_physics
     TESTNAME breath_and_drowning
     TESTNAME bed_place_and_break
@@ -723,6 +741,7 @@ section .rodata
     TESTNAME mesher_lava
     TESTNAME biome_ladder
     TESTNAME lava_burns
+    TESTNAME lava_burn_unscaled
     TESTNAME new_biome_consumers
     TESTNAME caves_reworked
     TESTNAME grimoire_tiles
@@ -811,6 +830,7 @@ section .rodata
     TESTNAME net_kill_credit
     TESTNAME net_pvp_toggle
     TESTNAME net_drop_slot63
+    TESTNAME net_drop_staging_pickup
     TESTNAME net_kill_authority
     TESTNAME net_fang_kill_reset
     TESTNAME net_folk_provoker_kept
@@ -828,6 +848,9 @@ section .rodata
     TESTNAME evsites_site_of
     TESTNAME evsites_hop
     TESTNAME evsites_road_from
+    TESTNAME evsites_tent_restore
+    TESTNAME evsites_camp_tries
+    TESTNAME events_road_accept
     TESTNAME folk_event_targets
     TESTNAME folk_caravan
     TESTNAME mobs_event_march
@@ -850,6 +873,7 @@ section .rodata
     TESTNAME plane_item_tables
     TESTNAME planes_place
     TESTNAME planes_takeoff
+    TESTNAME planes_short_takeoff
     TESTNAME planes_stall
     TESTNAME planes_landing
     TESTNAME planes_crashes
@@ -875,6 +899,8 @@ s_nl:     db 10, 0
 s_head:   db "selftest: ", 0
 s_passed: db " passed, ", 0
 s_failed: db " failed", 10, 0
+s_tmp_head: db "/tmp/ac-", 0
+s_tmp_dash: db "-", 0
 
 section .bss
 line: resb 128
@@ -939,6 +965,42 @@ selftest_run:
     xor     eax, eax
     test    r13d, r13d
     setnz   al
+    add     rsp, 8
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
+    ret
+
+; test_tmp_path(rdi suffix zstr, rsi out): out = "/tmp/ac-<pid>-" + the suffix, NUL-terminated (128 bytes are enough for
+; it), pid being this process's (getpid, syscall 39): the directories and files the selftests write are their run's own,
+; so two runs at once, or a run's leftovers, never meet
+global test_tmp_path
+test_tmp_path:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    sub     rsp, 8
+    mov     rbx, rdi
+    mov     r12, rsi
+    mov     eax, 39
+    syscall
+    mov     r13d, eax
+    mov     rdi, r12
+    lea     rsi, [s_tmp_head]
+    call    str_append
+    mov     rsi, rax
+    mov     edi, r13d
+    call    i32_to_str
+    mov     rdi, rax
+    lea     rsi, [s_tmp_dash]
+    call    str_append
+    mov     rdi, rax
+    mov     rsi, rbx
+    call    str_append
+    mov     byte [rax], 0
     add     rsp, 8
     pop     r13
     pop     r12
