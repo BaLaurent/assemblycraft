@@ -20,6 +20,7 @@ global structures_on_mob_killed, structures_on_boss_killed, structures_shift, si
 global structures_dungeon_reward, structures_boss_reward
 global roads_edges, roads_in_rect, roads_prepare, road_mark, road_mask, camp_main, patrol_point, patrol_consider
 global camp_clearing, camp_homes
+global home_scan_reset, home_scan_step, home_scan_result
 
 extern hash32, gen_height, gen_biome, gen_surface
 extern world_header, world_get, world_top_y, world_column_ready, world_origin_x, world_origin_z
@@ -422,6 +423,7 @@ build_fns:   dq build_village, build_dungeon, build_crypt, build_camp ; by site 
 section .data
 align 8
 st_body:    dq player                   ; the BODY structures_near is working for: the local player's, or a remote player's proxy
+hs_fac:     dd -1                       ; home scan: the faction swept for, -1 none
 
 section .bss
 alignb 16
@@ -443,6 +445,15 @@ plan_gen:   resb PLANCACHE_size         ; region plans of the generator thread (
 plan_main:  resb PLANCACHE_size         ; region plans of the main thread (structures_refresh)
 camp_gen:   resb CAMPCACHE_size         ; roads of the generator thread (roads_prepare)
 camp_main:  resb CAMPCACHE_size         ; roads of the main thread (roads_edges, patrols_step)
+plan_wide:  resb PLANCACHE_size         ; region plans of the home scan (main thread; kept apart so its
+                                        ; 7 x 7 sweep does not evict plan_main)
+hs_rx:      resd 1                      ; home scan: the region the sweep started from
+hs_rz:      resd 1
+hs_px:      resd 1                      ; ... and the player's absolute cell then
+hs_pz:      resd 1
+hs_idx:     resd 1                      ; regions planned, 0..HS_REGIONS
+hs_home:    resd 3                      ; nearest home of the faction: squared distance (-1 none), absolute x, z
+hs_village: resd 3                      ; nearest village: the same
 road_mask:  resb 22 * 22                ; the 22 x 22 cells around the column being generated, (lz + 3) * 22 + lx + 3:
                                         ; 0 no road, 1 within 4 of one (no trees, no grass), 2 on its surface (generator thread only)
 
@@ -2606,6 +2617,7 @@ structures_reset:
     mov     ecx, PATROL_ENTRIES * 2
     xor     eax, eax
     rep     stosd
+    mov     dword [hs_fac], -1          ; the home scan starts over in the new world
     ret
 
 ; ---- per-site state, WORLDHDR.sites --------------------------------------------------------------
@@ -4056,4 +4068,155 @@ structures_nearest:
     pop     r12
     pop     rbx
     pop     rbp
+    ret
+
+; ---- the home of a faction, several regions away (the first steps' tracker) ------------------------
+
+%define HS_REGIONS 49                   ; the 7 x 7 regions around the player
+
+; home_scan_reset(edi faction): sweep for the home of that faction (its camps; the village for the
+; Villagers) unless a sweep for it is already under way. Cheap: call it every frame.
+home_scan_reset:
+    cmp     edi, [hs_fac]
+    jne     .start
+    ret
+.start:
+    mov     [hs_fac], edi
+    jmp     hs_restart
+
+; hs_restart(): the sweep starts over from the player's region and absolute cell
+hs_restart:
+    sub     rsp, 8
+    call    player_region
+    mov     [hs_rx], eax
+    mov     [hs_rz], edx
+    movss   xmm0, [player + BODY.x]
+    call    floor_i
+    add     eax, [world_origin_x]
+    mov     [hs_px], eax
+    movss   xmm0, [player + BODY.z]
+    call    floor_i
+    add     eax, [world_origin_z]
+    mov     [hs_pz], eax
+    mov     dword [hs_idx], 0
+    mov     dword [hs_home], -1
+    mov     dword [hs_village], -1
+    add     rsp, 8
+    ret
+
+; home_scan_step(): plans ONE more region of the 7 x 7 around the region the sweep started from (a
+; region_plan miss is expensive: one a frame) and keeps the nearest village and the nearest camp of
+; the faction. A player who left that region starts the sweep over.
+; rbx = SITE*, r12d = sites left
+home_scan_step:
+    push    rbx
+    push    r12
+    sub     rsp, 8
+    cmp     dword [hs_fac], 0
+    jl      .ret
+    call    player_region
+    cmp     eax, [hs_rx]
+    jne     .restart
+    cmp     edx, [hs_rz]
+    je      .go
+.restart:
+    call    hs_restart
+.go:
+    mov     eax, [hs_idx]
+    cmp     eax, HS_REGIONS
+    jae     .ret
+    inc     dword [hs_idx]
+    xor     edx, edx
+    mov     ecx, 7
+    div     ecx                         ; eax = dz + 3, edx = dx + 3
+    lea     esi, [rdx - 3]
+    add     esi, [hs_rx]
+    lea     edx, [rax - 3]
+    add     edx, [hs_rz]
+    lea     rdi, [plan_wide]
+    call    plan_get
+    mov     r12d, [rax + PLANENT.count]
+    lea     rbx, [rax + PLANENT.sites]
+.site:
+    test    r12d, r12d
+    jz      .ret
+    mov     eax, [rbx + SITE.kind]
+    lea     rdi, [hs_village]
+    cmp     eax, SITE_VILLAGE
+    je      .consider
+    cmp     eax, SITE_CAMP
+    jne     .next
+    mov     eax, [rbx + SITE.index]
+    cmp     eax, [hs_fac]
+    jne     .next
+    lea     rdi, [hs_home]
+.consider:
+    call    hs_consider
+.next:
+    add     rbx, SITE_size
+    dec     r12d
+    jmp     .site
+.ret:
+    add     rsp, 8
+    pop     r12
+    pop     rbx
+    ret
+
+; hs_consider(rdi best {squared distance, x, z}, rbx SITE*): keeps the site (absolute coordinates)
+; when it is nearer the sweep's start cell than the best so far. Leaf.
+hs_consider:
+    mov     eax, [rbx + SITE.x]
+    sub     eax, [hs_px]
+    imul    eax, eax
+    mov     ecx, [rbx + SITE.z]
+    sub     ecx, [hs_pz]
+    imul    ecx, ecx
+    add     eax, ecx
+    cmp     eax, [rdi]
+    jae     .ret
+    mov     [rdi], eax
+    mov     eax, [rbx + SITE.x]
+    mov     [rdi + 4], eax
+    mov     eax, [rbx + SITE.z]
+    mov     [rdi + 8], eax
+.ret:
+    ret
+
+; home_scan_result() -> eax 1 and xmm0 dx, xmm1 dz (the home relative to the player, local floats),
+; edx 1 when it is the village fallback for a faction other than the Villagers; eax 0 while the sweep
+; has not planned all 49 regions or found nothing. The home is the faction's nearest camp (the
+; village for the Villagers), else the nearest village. Leaf.
+home_scan_result:
+    xor     eax, eax
+    xor     edx, edx
+    cmp     dword [hs_fac], 0
+    jl      .ret
+    cmp     dword [hs_idx], HS_REGIONS
+    jb      .ret
+    lea     rcx, [hs_village]
+    cmp     dword [hs_fac], 0
+    je      .pick
+    lea     rcx, [hs_home]
+    cmp     dword [rcx], -1
+    jne     .found
+    lea     rcx, [hs_village]
+    mov     edx, 1
+.pick:
+    cmp     dword [rcx], -1
+    je      .none
+.found:
+    mov     eax, [rcx + 4]
+    sub     eax, [world_origin_x]
+    cvtsi2ss xmm0, eax
+    subss   xmm0, [player + BODY.x]
+    mov     eax, [rcx + 8]
+    sub     eax, [world_origin_z]
+    cvtsi2ss xmm1, eax
+    subss   xmm1, [player + BODY.z]
+    mov     eax, 1
+    ret
+.none:
+    xor     eax, eax
+    xor     edx, edx
+.ret:
     ret

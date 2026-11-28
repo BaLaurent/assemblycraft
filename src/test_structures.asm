@@ -10,11 +10,12 @@ global test_structure_sites_deterministic, test_dungeon_built_with_chests
 global test_village_built_with_npcs, test_dungeon_clears_after_kills
 global test_crypt_spawns_boss_once, test_sitestate_eviction, test_region_plan_camps
 global test_camp_built_with_slots, test_camp_npcs_recreated, test_roads_stamped
-global test_patrol_spawns_on_road
+global test_patrol_spawns_on_road, test_home_scan
 
 extern rpg_spend, rpg_ext, rpg_recompute
 extern world_clear, world_header, worldgen_set_seed, world_set, world_column_claim
 extern region_plan, camp_plan, structures_fill_chest, structures_refresh, structures_shift
+extern home_scan_reset, home_scan_step, home_scan_result
 extern sites, site_count, site_state, structures_reset, structures_step, structures_nearest
 extern structures_on_mob_killed, structures_on_boss_killed, structures_mark_freed
 extern roads_edges, roads_in_rect, road_mask, road_mark, camp_main, patrol_point, patrol_consider
@@ -5102,4 +5103,106 @@ check_real_patrol:
     ret
 .bad:
     mov     eax, 1
+    ret
+
+; home_scan sweeps the 7 x 7 regions around the player one plan a step: no answer before the 49th
+; step, then the village nearest the player's cell for the Villagers, the one a brute-force sweep of
+; the same 49 region_plan calls finds (seed 42 has one near the spawn)
+; r13d = dx, r14d = dz, r12d = sites left, rbx = SITE*. Frame: [rsp] best squared distance, [rsp+4]
+; its x, [rsp+8] z
+test_home_scan:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    push    r12
+    push    r13
+    push    r14
+    push    r15
+    sub     rsp, 24
+    call    world_clear
+    mov     edi, 42
+    call    worldgen_set_seed
+    call    structures_reset
+    PLAYER_AT 100.5, 270.5
+    mov     dword [rsp], -1
+    mov     r14d, -3
+.bz:
+    mov     r13d, -3
+.bx:
+    mov     edi, r13d
+    mov     esi, r14d
+    lea     rdx, [plan_a]
+    call    region_plan
+    mov     r12d, eax
+    lea     rbx, [plan_a]
+.bs:
+    test    r12d, r12d
+    jz      .bnext
+    cmp     dword [rbx + SITE.kind], SITE_VILLAGE
+    jne     .bsn
+    mov     eax, [rbx + SITE.x]
+    sub     eax, 100
+    imul    eax, eax
+    mov     ecx, [rbx + SITE.z]
+    sub     ecx, 270
+    imul    ecx, ecx
+    add     eax, ecx
+    cmp     eax, [rsp]
+    jae     .bsn
+    mov     [rsp], eax
+    mov     eax, [rbx + SITE.x]
+    mov     [rsp + 4], eax
+    mov     eax, [rbx + SITE.z]
+    mov     [rsp + 8], eax
+.bsn:
+    add     rbx, SITE_size
+    dec     r12d
+    jmp     .bs
+.bnext:
+    inc     r13d
+    cmp     r13d, 3
+    jle     .bx
+    inc     r14d
+    cmp     r14d, 3
+    jle     .bz
+    cmp     dword [rsp], -1
+    je      .fail
+    xor     edi, edi
+    call    home_scan_reset
+    mov     r12d, 48
+.steps:
+    call    home_scan_step
+    dec     r12d
+    jnz     .steps
+    call    home_scan_result
+    test    eax, eax
+    jnz     .fail                       ; one region still unplanned
+    call    home_scan_step
+    call    home_scan_result
+    cmp     eax, 1
+    jne     .fail
+    test    edx, edx
+    jnz     .fail
+    cvtsi2ss xmm2, dword [rsp + 4]
+    subss   xmm2, [player + BODY.x]
+    ucomiss xmm0, xmm2
+    jne     .fail
+    cvtsi2ss xmm2, dword [rsp + 8]
+    subss   xmm2, [player + BODY.z]
+    ucomiss xmm1, xmm2
+    jne     .fail
+    call    structures_reset
+    xor     eax, eax
+    jmp     .ret
+.fail:
+    call    structures_reset
+    mov     eax, 1
+.ret:
+    add     rsp, 24
+    pop     r15
+    pop     r14
+    pop     r13
+    pop     r12
+    pop     rbx
+    pop     rbp
     ret
