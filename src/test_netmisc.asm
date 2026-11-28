@@ -7,7 +7,7 @@ default rel
 
 global test_net_quest_shared, test_net_sleep_all, test_net_ghost_projectile
 global test_net_pvp_spells, test_net_quest_refund, test_net_proj_owner, test_net_relay_limit
-global test_net_event_state, test_net_event_accept, test_spell_net
+global test_net_event_state, test_net_event_accept, test_spell_net, test_net_boss_order
 
 extern net_role, net_self, net_pvp, net_applying, net_peers, net_capture, net_captured, net_pos_out
 extern rpg_state, rpg_stats, inv, inv_clear, inv_count, world_header
@@ -20,7 +20,7 @@ extern mobs, mobs_clear, mob_spawn, world_clear, world_set, world_get
 extern player, game_mode, surv, survival_reset
 extern nx_on_sound, nx_on_fx, nx_on_give, nx_clock_ns, fx_clear, fx_count, dmgnum_clear, nx_on_spell
 extern ev_hud, events_reset, events_step, nx_on_event_state, nm_on_interact, net_handlers
-extern folk_spawn
+extern folk_spawn, mob_hurt, ending_timer
 
 %define CAP_SIZE    4096
 
@@ -450,6 +450,67 @@ test_net_quest_shared:
     call    net_end
     mov     eax, ebx
     add     rsp, 24
+    pop     rbx
+    pop     rbp
+    ret
+
+; ---- net_boss_order ----------------------------------------------------------------------------------------------------------
+
+; The host's Fallen King falls: the guests get the reward (EVENT EV_BOSS_KILLED) before the QUEST_SYNC that carries his new
+; tier and WF_ENDING_SEEN, so they are rewarded at the tier they shared and see the first fall's ending; the host's tier
+; is one more.
+test_net_boss_order:
+    push    rbp
+    mov     rbp, rsp
+    push    rbx
+    sub     rsp, 8
+    call    net_begin
+    call    world_clear
+    call    mobs_clear
+    mov     byte [net_role], NET_ROLE_HOST
+    mov     byte [net_self], 0
+    lea     rdi, [net_peers + PEER_size]
+    mov     dword [rdi + PEER.state], PEER_READY
+    mov     word [world_header + WORLDHDR.boss_tier], 0 ; boss_tier and world_flags
+    call    cap_on
+    mov     edi, MOB_BOSS
+    mov     dword [rsp], __float32__(8.5)
+    movss   xmm0, [rsp]
+    movss   xmm2, [rsp]
+    mov     dword [rsp], __float32__(11.0)
+    movss   xmm1, [rsp]
+    call    mob_spawn
+    test    eax, eax
+    js      .fail
+    mov     ebx, eax
+    imul    eax, eax, MOB_size
+    lea     rcx, [mobs]
+    mov     dword [rcx + rax + MOB.health], 1
+    mov     edi, ebx
+    mov     esi, 100
+    xorps   xmm0, xmm0
+    xorps   xmm1, xmm1
+    call    mob_hurt
+    RECORD  MT_EVENT
+    EXPECT_B [rax], EV_BOSS_KILLED
+    mov     rbx, rax
+    RECORD  MT_QUEST_SYNC
+    cmp     rbx, rax
+    jae     .fail                       ; the EVENT is queued first
+    EXPECT_B [rax + 6], 1               ; ... then the tier it raised
+    EXPECT_B [world_header + WORLDHDR.boss_tier], 1
+    xor     eax, eax
+    jmp     .ret
+.fail:
+    mov     eax, 1
+.ret:
+    mov     ebx, eax
+    call    mobs_clear
+    mov     word [world_header + WORLDHDR.boss_tier], 0
+    mov     dword [ending_timer], 0
+    call    net_end
+    mov     eax, ebx
+    add     rsp, 8
     pop     rbx
     pop     rbp
     ret

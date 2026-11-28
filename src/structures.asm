@@ -4001,8 +4001,8 @@ structures_dungeon_reward:
 
 ; structures_boss_reward(edi level): a player's share of the Fallen King's fall: 500 XP + 25 per level of the
 ; boss (edi), the victory banner and 3 shards plus one per tier; the first time in the world the ending screen
-; is armed (ending_arm). Offline it is called directly, a host sends EV_BOSS_KILLED with the level. Then, not on
-; a guest (the host's QUEST_SYNC brings it), the King goes up a tier (structures_boss_tier_up).
+; is armed (ending_arm). Offline it is called directly, a host sends EV_BOSS_KILLED with the level; the tier
+; goes up after it (boss_death: structures_boss_tier_up).
 structures_boss_reward:
     sub     rsp, 8
     imul    edi, edi, 25
@@ -4015,12 +4015,8 @@ structures_boss_reward:
     add     edi, 3
     call    rpg_add_shards
     test    byte [world_header + WORLDHDR.world_flags], WF_ENDING_SEEN
-    jnz     .tier
+    jnz     .ret
     call    ending_arm
-.tier:
-    cmp     byte [net_role], NET_ROLE_GUEST
-    je      .ret
-    call    structures_boss_tier_up
 .ret:
     add     rsp, 8
     ret

@@ -3469,8 +3469,11 @@ test_ending_arms_once:
     mov     word [world_header + WORLDHDR.boss_tier], 0
     mov     dword [ending_timer], 0
     mov     word [rpg_state + RPGSAVE.shards], 0
-    mov     edi, 20
+    mov     edi, 20                     ; boss_death's order: the reward, then the tier
     call    structures_boss_reward
+    cmp     byte [world_header + WORLDHDR.boss_tier], 0
+    jne     .fail                       ; the reward leaves the tier to boss_death
+    call    structures_boss_tier_up
     cmp     dword [ending_timer], 0
     je      .fail
     cmp     word [rpg_state + RPGSAVE.shards], 3
@@ -3481,6 +3484,7 @@ test_ending_arms_once:
     mov     dword [ending_timer], 0
     mov     edi, 20
     call    structures_boss_reward
+    call    structures_boss_tier_up
     EXPECT_D ending_timer, 0
     cmp     word [rpg_state + RPGSAVE.shards], 7
     jne     .fail

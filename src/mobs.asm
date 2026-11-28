@@ -45,6 +45,7 @@ extern status_apply_env
 extern nm_ready_count, nm_centre, net_role, net_self, net_hit_peer, net_applying
 extern net_nearest_target, net_nearest_dist2, net_mob_hit_player, net_mob_damage_out, net_kill_credit
 extern net_stream_centres, net_event_out, net_mobfx_out, stream_rdist, structures_boss_reward
+extern structures_boss_tier_up
 
 %define HOSTILE_CAP   12                ; hostile mobs the spawner keeps alive within 96 blocks of each player (c_far2)
 %define HOSTILE_CAP_ALL 48              ; ...and over all the players together (MAX_MOBS is 64: the rest is for the animals and the folk)
@@ -3301,9 +3302,11 @@ mob_drops:
     jmp     .done
 
 ; boss_death(rdi mob): the Fallen King falls (his loot comes from mob_drops): the crypt he was born
-; in (MOB.origin) is recorded as cleared (structures_on_boss_killed); 500 XP + 25 per level of his and the
-; victory banner are every player's (structures_boss_reward; a host sends them as EV_BOSS_KILLED, which
-; applies to itself too); the quest chain moves on and a blast shakes his heart
+; in (MOB.origin) is recorded as cleared (structures_on_boss_killed); 500 XP + 25 per level of his, the
+; victory banner, the shards and the first fall's ending are every player's (structures_boss_reward; a
+; host sends them as EV_BOSS_KILLED, which applies to itself too); then, offline or on the host, the
+; King goes up a tier (structures_boss_tier_up: its QUEST_SYNC goes out after the EVENT, so the guests
+; are rewarded at the tier they shared); the quest chain moves on and a blast shakes his heart
 boss_death:
     push    rbp
     mov     rbp, rsp
@@ -3325,6 +3328,10 @@ boss_death:
     mov     edi, EV_BOSS_KILLED
     call    net_event_out
 .quest:
+    cmp     byte [net_role], NET_ROLE_GUEST
+    je      .bumped
+    call    structures_boss_tier_up
+.bumped:
     call    quests_on_boss_killed
     movss   xmm0, [rbx + BODY.x]
     movss   xmm1, [rbx + BODY.height]
