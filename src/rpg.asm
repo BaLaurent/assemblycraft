@@ -53,6 +53,7 @@ f_burst:     dd 3.0                     ; level-up burst speed
 f_drop_y:    dd 0.5                     ; overflow drops appear this far above the feet
 s_level:     db "Level ", 0
 s_empty:     db 0
+s_nothing_reset: db "Nothing to reset", 0
 s_respec:    db "Skills and attributes reset", 0
 s_migrated:  db "Classes became one grimoire: skill points refunded", 0
 s_migrated_mk: db "New Marksman path: skill points refunded", 0
@@ -1862,12 +1863,23 @@ rpg_respec_free:
 
 ; rpg_respec() -> eax 1 when the character paid rpg_respec_cost() coins out of the inventory and
 ; every web rank, attribute point and bar slot was handed back (the starting kits stay given;
-; stats recomputed, coin sound, banner); 0, with nothing changed, without enough coins
+; stats recomputed, coin sound, banner); 0, with nothing changed, without enough coins; 0 before any coin
+; is taken, with the banner "Nothing to reset", when no web rank and no attribute point is spent
 rpg_respec:
     push    rbp
     mov     rbp, rsp
     push    rbx
     push    r12
+    cmp     qword [rpg_ext + RPGEXT.attr], 0
+    jne     .spent
+    call    web_ranks_total
+    test    eax, eax
+    jnz     .spent
+    lea     rdi, [s_nothing_reset]
+    mov     esi, RGBA(255, 215, 60, 255)
+    call    hud_banner
+    jmp     .poor
+.spent:
     call    rpg_respec_cost
     mov     ebx, eax
     mov     edi, GOLD_COIN

@@ -9,6 +9,7 @@ global test_trade_exchanges_items, test_bounty_cycle, test_bounty_rune_every_fif
 global test_boss_rematch, test_boss_challenge_refused, test_ending_arms_once
 global test_rpg_attributes_and_respec, test_rpg_keystones_and_caps
 global test_archetype_titles, test_marksman_path_and_dex, test_special_ammo_gating
+global test_respec_nothing_to_refund, test_gear_pick_base_archetype
 
 extern world_clear, world_header, str_eq, fx_clear
 extern inv, inv_clear, inv_add, inv_count
@@ -33,6 +34,7 @@ extern bounty_roll, bounty_info, bounty_tab, worldgen_set_seed
 extern boss_challenge_can, boss_challenge, boss_level, structures_crypt_wakes, structures_boss_tier_up
 extern structures_boss_reward, ending_timer, net_role
 extern trade_offer, trade_can, trade_execute, trade_open, trade_count
+extern rng_seed, rng_next, gear_pick_base
 
 %define R_LEVEL   rpg_state + RPGSAVE.level
 %define R_QUEST   rpg_state + RPGSAVE.quest
@@ -303,6 +305,7 @@ s_f_move_neg: db "-15% move speed", 0
 s_f_regen_25: db "+2.5 health per second", 0
 s_f_regen_neg: db "-0.5 health per second", 0
 s_f_zero:   db "+0 max health", 0
+s_nothing_reset: db "Nothing to reset", 0
 s_wanderer: db "Wanderer", 0
 s_spellblade: db "Spellblade", 0
 s_arcane:   db "Arcane Archer", 0
@@ -2114,6 +2117,101 @@ test_rpg_attributes_and_respec:
     CALL1   rpg_attr, ATTR_DEX, 17
     CALL1   rpg_attr, ATTR_VIT, 6
     CALL0   rpg_attr_points, 0
+    TEST_END
+
+; ---- respec with nothing spent -------------------------------------------------------
+
+; With no web rank and no attribute point spent rpg_respec takes no coins: it returns 0 and the banner says "Nothing to reset"
+; (the grimoire's button is disabled then, but a caller that is not would pay for a no-op); an attribute point alone, or a rank
+; alone, is something to give back and costs the 10 coins per level as before
+test_respec_nothing_to_refund:
+    TEST_BEGIN
+    call    reset_all
+    mov     byte [R_LEVEL], 10
+    call    rpg_recompute
+    ADD     GOLD_COIN, 150                              ; the respec costs 100
+    mov     byte [banner_text], 0
+    CALL0   rpg_respec, 0
+    HAVE    GOLD_COIN, 150
+    BANNER_IS s_nothing_reset
+    CALL1   rpg_spend_attr, ATTR_STR, 1                 ; an attribute point alone
+    CALL0   rpg_respec, 1
+    HAVE    GOLD_COIN, 50
+    CALL1   rpg_attr, ATTR_STR, 0
+    ADD     GOLD_COIN, 100
+    mov     byte [banner_text], 0
+    CALL0   rpg_respec, 0                               ; handed back: nothing again, whatever the coins
+    HAVE    GOLD_COIN, 150
+    BANNER_IS s_nothing_reset
+    CALL1   rpg_spend, 0, 1                             ; a rank alone: the path of the Warrior
+    CALL1   rpg_rank, 0, 1
+    CALL0   rpg_respec, 1
+    HAVE    GOLD_COIN, 50
+    CALL1   rpg_rank, 0, 0
+    TEST_END
+
+; ---- the base item of a roll follows the archetype -----------------------------------
+
+; PICK arch, item: with the generator at the seed in r12d, gear_pick_base(tier 3, arch) gives that item
+%macro PICK 2
+    mov     edi, r12d
+    call    rng_seed
+    mov     edi, 3
+    mov     esi, %1
+    call    gear_pick_base
+    cmp     eax, %2
+    jne     .fail
+%endmacro
+
+; gear_pick_base(tier, archetype): the first draw says a weapon when r % 100 < 35 and the second one of the archetype's own
+; family when r % 100 < 60; the third is a sword's golden roll (r % 100 < 10) or, for the warrior, the family (r % 3: sword,
+; hammer, spear). The first seed whose draws are a weapon of the own family, not a golden sword, and a spear for the warrior
+; gives, at tier 3, the classless character an iron sword, the warrior an iron spear, the mage a staff, the archer a bow and the
+; rogue and the marksman an iron dagger: the archetype argument decides the weapon.
+; r12d = the seed, r13d = the third draw
+test_gear_pick_base_archetype:
+    TEST_BEGIN
+    mov     r12d, 1
+.seed:
+    mov     edi, r12d
+    call    rng_seed
+    call    rng_next
+    xor     edx, edx
+    mov     ecx, 100
+    div     ecx
+    cmp     edx, 35
+    jae     .next                                       ; a weapon ...
+    call    rng_next
+    xor     edx, edx
+    mov     ecx, 100
+    div     ecx
+    cmp     edx, 60
+    jae     .next                                       ; ... of the archetype's family
+    call    rng_next
+    mov     r13d, eax
+    xor     edx, edx
+    mov     ecx, 100
+    div     ecx
+    cmp     edx, 10
+    jb      .next                                       ; (not a golden sword)
+    mov     eax, r13d
+    xor     edx, edx
+    mov     ecx, 3
+    div     ecx
+    cmp     edx, 2
+    je      .found                                      ; (the warrior's family: the spear)
+.next:
+    inc     r12d
+    cmp     r12d, 2000
+    jb      .seed
+    jmp     .fail
+.found:
+    PICK    ARCH_NONE, IRON_SWORD
+    PICK    ARCH_WARRIOR, IRON_SPEAR
+    PICK    ARCH_MAGE, STAFF
+    PICK    ARCH_ARCHER, BOW
+    PICK    ARCH_ROGUE, IRON_DAGGER
+    PICK    ARCH_MARKSMAN, IRON_DAGGER
     TEST_END
 
 ; ---- keystones and caps ---------------------------------------------------------------
