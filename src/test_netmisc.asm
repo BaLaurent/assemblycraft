@@ -63,6 +63,7 @@ time_keep:   resd 1
 sleep_keep:  resd 4                     ; sleep_active, sleep_timer, sleep_fade, bed_set
 xp_want:     resd 1
 mob_hp:      resd 1
+ball_amount: resd 1                    ; the PVP_HIT amount of a plain rune Ball
 hp_keep:     resd 1
 
 section .text
@@ -998,6 +999,63 @@ cap_slot:
     mov     eax, -1
     ret
 
+; spell_shot(edi runes) -> eax how many PVP_HIT records one rune Ball of this player (damage 8, those runes, one mob hit)
+; captured, edx the amount of the first (0 none). It flies along -z from (16.5, 11.9, 16.5) through whoever stands at
+; z 10.5, 40 steps. The player is put back at (3.5, 11, 3.5) first.
+spell_shot:
+    push    rbx
+    push    r12
+    sub     rsp, 8
+    mov     r12d, edi
+    mov     dword [player + BODY.x], __float32__(3.5)
+    mov     dword [player + BODY.z], __float32__(3.5)
+    call    arrows_clear
+    call    cap_on
+    movss   xmm0, [k_16_5]
+    movss   xmm1, [k_11_9]
+    movss   xmm2, [k_16_5]
+    xorps   xmm3, xmm3
+    xorps   xmm4, xmm4
+    movss   xmm5, [k_m30]
+    xor     edi, edi                                  ; the player's
+    mov     esi, 8
+    xor     edx, edx
+    mov     ecx, PROJ_SPELL
+    mov     r8d, AF_ATTACK
+    call    arrows_spawn
+    test    eax, eax
+    js      .none
+    lea     rcx, [arrow_spell]
+    or      r12d, 1 << 16                             ; one mob hit
+    mov     [rcx + rax*4], r12d
+    lea     rcx, [arrow_hitmask]
+    mov     qword [rcx + rax*8], 0
+    mov     ebx, 40
+.run:
+    call    arrows_step
+    dec     ebx
+    jnz     .run
+    mov     edi, MT_PVP_HIT
+    call    cap_find
+    xor     edx, edx
+    test    rax, rax
+    jz      .count
+    mov     edx, [rax + 4]                            ; the amount
+.count:
+    mov     ebx, edx
+    mov     edi, MT_PVP_HIT
+    call    cap_count
+    mov     edx, ebx
+    jmp     .ret
+.none:
+    xor     eax, eax
+    xor     edx, edx
+.ret:
+    add     rsp, 8
+    pop     r12
+    pop     rbx
+    ret
+
 ; shot(edi kind, esi flags) -> eax how many PVP_HIT records one projectile of the host player (damage 8) captured (99: no zombie).
 ; It flies along -z from (16.5, 11.9, 16.5) through the peer standing at z 10.5 and on to a zombie at z 9.4, 40 steps;
 ; [zombie_ptr] is the zombie and [mob_hp] its health before.
@@ -1125,42 +1183,55 @@ test_net_pvp_spells:
     mov     eax, [rax + MOB.health]
     cmp     eax, [mob_hp]
     jge     .fail
-    ; a rune Ball carrying Phase that strikes the player: the blow goes out, and the caster arrives where it hit
-    call    arrows_clear
-    call    cap_on
-    movss   xmm0, [k_16_5]
-    movss   xmm1, [k_11_9]
-    movss   xmm2, [k_16_5]
-    xorps   xmm3, xmm3
-    xorps   xmm4, xmm4
-    movss   xmm5, [k_m30]
-    xor     edi, edi                                  ; the player's
-    mov     esi, 8
-    xor     edx, edx
-    mov     ecx, PROJ_SPELL
-    mov     r8d, AF_ATTACK
-    call    arrows_spawn
-    test    eax, eax
-    js      .fail
-    lea     rcx, [arrow_spell]
-    mov     dword [rcx + rax*4], (1 << RUNE_BALL) | (1 << RUNE_PHASE) | (1 << 16)
-    lea     rcx, [arrow_hitmask]
-    mov     qword [rcx + rax*8], 0
-    mov     ebx, 40
-.spell_run:
-    call    arrows_step
-    dec     ebx
-    jnz     .spell_run
-    mov     edi, MT_PVP_HIT
-    call    cap_count
+    ; a plain rune Ball at the player: one blow, its amount the reference
+    mov     edi, 1 << RUNE_BALL
+    call    spell_shot
     cmp     eax, 1
-    jne     .fail                                     ; the blow reached guest 1
-    movss   xmm0, [player + BODY.x]                   ; ... and the caster stands by him now, no more at (3.5, 3.5)
+    jne     .fail
+    test    edx, edx
+    jz      .fail
+    mov     [ball_amount], edx
+    ; a Ball carrying Phase: one blow of the same amount (the end at the impact adds no second hit), and the caster
+    ; arrives where it hit
+    mov     edi, (1 << RUNE_BALL) | (1 << RUNE_PHASE)
+    call    spell_shot
+    cmp     eax, 1
+    jne     .fail
+    cmp     edx, [ball_amount]
+    jne     .fail
+    movss   xmm0, [player + BODY.x]                   ; the caster stands by guest 1 now, no more at (3.5, 3.5)
     comiss  xmm0, [k_15]
     jb      .fail
     movss   xmm0, [player + BODY.z]
     comiss  xmm0, [k_9_4]
     jb      .fail
+    ; the same from a guest: his Ball+Phase strikes the host (slot 0) with one blow of the same amount, and he moves
+    mov     byte [net_role], NET_ROLE_GUEST
+    mov     byte [net_self], 1
+    lea     rax, [net_peers]
+    mov     dword [rax + PEER.state], PEER_READY
+    mov     word [rax + PEER.ps + PSTATE.flags], 0
+    mov     word [rax + PEER.ps + PSTATE.max_health], 20
+    mov     dword [rax + PEER.body + BODY.x], __float32__(16.5)
+    mov     dword [rax + PEER.body + BODY.y], __float32__(11.0)
+    mov     dword [rax + PEER.body + BODY.z], __float32__(10.5)
+    lea     rax, [net_peers + PEER_size]               ; (guest 1 is this player now: out of the line)
+    mov     dword [rax + PEER.body + BODY.x], __float32__(-50.5)
+    mov     edi, (1 << RUNE_BALL) | (1 << RUNE_PHASE)
+    call    spell_shot
+    cmp     eax, 1
+    jne     .fail
+    cmp     edx, [ball_amount]
+    jne     .fail
+    movss   xmm0, [player + BODY.x]
+    comiss  xmm0, [k_15]
+    jb      .fail
+    mov     byte [net_role], NET_ROLE_HOST
+    mov     byte [net_self], 0
+    lea     rax, [net_peers]
+    mov     dword [rax + PEER.state], 0
+    lea     rax, [net_peers + PEER_size]
+    mov     dword [rax + PEER.body + BODY.x], __float32__(16.5)
     mov     byte [net_pvp], 0                         ; PvP off: nobody is hit
     mov     edi, PROJ_FIREBALL
     mov     esi, AF_ATTACK
