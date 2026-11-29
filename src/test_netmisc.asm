@@ -15,7 +15,7 @@ extern quests_accept, quests_complete, quests_on_kill, quests_progress
 extern faction_add, faction_standing
 extern nx_on_quest_complete, nx_on_quest_reward, nx_on_quest_sync, nx_on_faction_add, nx_on_standing
 extern sleep_step, sleep_active, sleep_timer, sleep_fade, game_time, banner_text, str_eq
-extern arrows, arrow_net, arrows_clear, arrows_spawn, arrows_step, nx_on_proj, nx_on_proj_end
+extern arrows, arrow_net, arrows_clear, arrows_spawn, arrows_step, nx_on_proj, nx_on_proj_end, arrow_spell, arrow_hitmask
 extern mobs, mobs_clear, mob_spawn, world_clear, world_set, world_get
 extern player, game_mode, surv, survival_reset
 extern nx_on_sound, nx_on_fx, nx_on_give, nx_clock_ns, fx_clear, fx_count, dmgnum_clear, nx_on_spell
@@ -36,6 +36,7 @@ k_m30:      dd -30.0
 k_m20:      dd -20.0
 k_nan:      dd 0x7FC00000
 k_9_4:      dd 9.4
+k_15:       dd 15.0
 k_11_9:     dd 11.9
 k_3_5:      dd 3.5
 k_12:       dd 12.0
@@ -1057,7 +1058,8 @@ shot:
 
 ; PvP: a bow arrow that meets another player (guest 1, standing in its way) sends a PVP_HIT without a status. A fireball and an
 ; explosive arrow do the same, burning him (STS_BURN, victim 1, attacker this player, an amount), and still burst: the zombie
-; behind him takes the blast. With PvP off none of them hits anybody.
+; behind him takes the blast. A rune Ball carrying Phase that strikes him sends the blow and takes the caster to where it hit
+; (spells_proj_end runs on a player hit too). With PvP off none of them hits anybody.
 test_net_pvp_spells:
     push    rbp
     mov     rbp, rsp
@@ -1123,6 +1125,42 @@ test_net_pvp_spells:
     mov     eax, [rax + MOB.health]
     cmp     eax, [mob_hp]
     jge     .fail
+    ; a rune Ball carrying Phase that strikes the player: the blow goes out, and the caster arrives where it hit
+    call    arrows_clear
+    call    cap_on
+    movss   xmm0, [k_16_5]
+    movss   xmm1, [k_11_9]
+    movss   xmm2, [k_16_5]
+    xorps   xmm3, xmm3
+    xorps   xmm4, xmm4
+    movss   xmm5, [k_m30]
+    xor     edi, edi                                  ; the player's
+    mov     esi, 8
+    xor     edx, edx
+    mov     ecx, PROJ_SPELL
+    mov     r8d, AF_ATTACK
+    call    arrows_spawn
+    test    eax, eax
+    js      .fail
+    lea     rcx, [arrow_spell]
+    mov     dword [rcx + rax*4], (1 << RUNE_BALL) | (1 << RUNE_PHASE) | (1 << 16)
+    lea     rcx, [arrow_hitmask]
+    mov     qword [rcx + rax*8], 0
+    mov     ebx, 40
+.spell_run:
+    call    arrows_step
+    dec     ebx
+    jnz     .spell_run
+    mov     edi, MT_PVP_HIT
+    call    cap_count
+    cmp     eax, 1
+    jne     .fail                                     ; the blow reached guest 1
+    movss   xmm0, [player + BODY.x]                   ; ... and the caster stands by him now, no more at (3.5, 3.5)
+    comiss  xmm0, [k_15]
+    jb      .fail
+    movss   xmm0, [player + BODY.z]
+    comiss  xmm0, [k_9_4]
+    jb      .fail
     mov     byte [net_pvp], 0                         ; PvP off: nobody is hit
     mov     edi, PROJ_FIREBALL
     mov     esi, AF_ATTACK

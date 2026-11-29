@@ -501,6 +501,14 @@ arrows_step:
     mov     edi, eax                    ; a player (PvP): the shooter's damage pipeline, the blow goes through the host
     and     edx, ~HITF_HURTWIN          ; (his hurt window is the invulnerability after a hit)
     call    combat_hit_player
+    cmp     dword [rbx + ARROWENT.kind], PROJ_SPELL
+    jne     .impact
+    call    arrow_slot                  ; a rune Ball that strikes a player ends there as on a block: its Burst
+    movss   xmm0, [rsp + S_HP]          ; (sparing players), sparks, and the Phase / Dash it carries
+    movss   xmm1, [rsp + S_HP + 4]
+    movss   xmm2, [rsp + S_HP + 8]
+    mov     esi, 1
+    call    spells_proj_end
     jmp     .impact
 .hit_mob:
     call    combat_hit_mob
